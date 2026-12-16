@@ -1,50 +1,178 @@
 # VanillaFixes
 
-A client modification for World of Warcraft 1.6.1-1.12.1 to eliminate stutter and animation lag.
+Makes World of Warcraft 1.12.1 run smoothly on today's PCs. No more stutter and choppy movement.
 
-**Download and installation instructions here:** [Releases](https://github.com/hannesmann/vanillafixes/releases)
+This is a new version of [Hannes Mann's VanillaFixes](https://github.com/hannesmann/vanillafixes). The fix that makes the game smooth is his. This version opens the game faster, gets along better with other mods, and tells you what to do when something goes wrong.
 
-![Comparison](docs/comparison.png)
+### [Download VanillaFixes.zip](https://github.com/Fostercare5988/VanillaFixes/releases/latest/download/VanillaFixes.zip)
 
-## Compatibility with other mods
+![Without and with VanillaFixes](docs/comparison.png)
 
-#### Other client mods (nampower, etc)
+*Left: without VanillaFixes. Right: with VanillaFixes. The line at the bottom shows how evenly the game runs: flat means smooth. (Picture by Hannes Mann)*
 
-The VanillaFixes launcher has basic support for loading additional DLLs. Add the file to `dlls.txt` and it will be loaded if it can be found in the game directory or at an absolute path. VanillaFixes will show a [reminder](https://raw.githubusercontent.com/hannesmann/vanillafixes/main/docs/messagebox-dlls.png) when the list of active DLLs has changed.
+## How to install
 
-#### EXE patches (FoV changers, large address patchers, etc)
+1. **[Download VanillaFixes.zip](https://github.com/Fostercare5988/VanillaFixes/releases/latest/download/VanillaFixes.zip)** and open it.
+2. **Copy everything in it to your World of Warcraft folder.** That is the folder with `WoW.exe` in it. If Windows asks, choose **Replace the files in the destination**. Your mods and settings stay as they are.
+3. **Start the game with `VanillaFixes.exe`** from now on, instead of `WoW.exe`.
 
-The VanillaFixes launcher can run the game from a non-standard executable (such as `WoW_tweaked.exe` or `WoWFoV.exe`). There are two ways to accomplish this:
+That's all. There is nothing to set up.
 
-* Drag and drop the executable over the VanillaFixes launcher.
-* Create a shortcut to VanillaFixes and add the name of the executable to the end of the "Target" field in "Properties". [Image](https://raw.githubusercontent.com/hannesmann/vanillafixes/main/docs/shortcut.png)
+- **Can't find your World of Warcraft folder?** Right-click the icon you normally start the game with and choose **Open file location**.
+- **Do you get a warning?** Browsers and Windows warn about new programs that few people have downloaded yet. In your browser, choose **Keep**. If Windows shows a blue window, click **More info** and then **Run anyway**.
+- **Want an icon on your desktop?** Right-click `VanillaFixes.exe` and choose **Show more options**, **Send to**, **Desktop (create shortcut)**.
+- **Want to remove it?** Delete `VanillaFixes.exe` and `VfPatcher.dll`, and start the game with `WoW.exe` again. VanillaFixes doesn't change any of the game's own files.
 
-#### DLL injectors and launchers
+## What is new compared with the original?
 
-These will only work if they load `VfPatcher.dll` before the game process starts (i.e. if the game launches in a suspended state). Injecting at the login screen won't work.
+| | Original (1.5.3) | This version (2.0) |
+|---|---|---|
+| **Opening the game** | Waits half a second to measure your PC's speed | Measures it while the game loads, so the game opens about half a second sooner |
+| **Game minimized or behind another window** (Windows 11) | Can run less evenly | Keeps running evenly |
+| **Together with other mods** | Some mods can disturb the fix by accident | The fix stays on |
+| **Two screens with different scaling** | Some mods make the picture blurry | Stays sharp |
+| **A mod that doesn't work** | "DLL entry point returned an error" | Tells you which mod it is and what to do |
+| **DXVK doesn't work on your PC** | The game crashes | The game waits and asks you. One click starts it without DXVK |
+| **A changed game file**, such as `WoW_tweaked.exe` | Only starts if `WoW.exe` is there too | Starts either way |
+| **Size** | 161 KB | 56 KB |
 
-The included launcher is intended to be easy to use and transparent to the user. It should "just work" for the most common cases. For a configurable alternative that works with VanillaFixes and supports multiple game versions, try [wowreeb](https://github.com/namreeb/wowreeb).
+**What stays the same:** the fix that makes the game smooth. If the original already works well for you, the game itself will feel the same.
 
-## Will I get banned for using VanillaFixes?
+## Using mods
 
-As always, you should use tools like these **at your own risk**, but no evidence has been found that VanillaFixes could conflict with the game's anticheat.
+Some mods are a file that ends in `.dll`, such as SuperWoW, nampower or UnitXP. VanillaFixes can start them together with the game:
 
-VanillaFixes does not modify the game executable, permanently modify any game code, hook any Windows API functions or keep running in the background during gameplay. As soon as you see the login screen it has already been unloaded.
+1. Put the mod's `.dll` file in your World of Warcraft folder.
+2. Open the file `dlls.txt` in that folder. Is there none? Open **Notepad**, click **File**, **Save as**, go to your World of Warcraft folder and save it as `dlls.txt`.
+3. Type the name of the mod's file on its own line, for example `SuperWoWhook.dll`, and save.
+4. Start the game with VanillaFixes. It shows you the list of mods: click **OK**. It only asks again when the list has changed.
 
-During startup VanillaFixes will modify timing variables in memory to force the game to use a high precision timer. Warden has a check to verify that time functions in the game are behaving as expected (to detect speedhacks, etc). VanillaFixes does not interfere with this check ([test on VMaNGOS](https://raw.githubusercontent.com/hannesmann/vanillafixes/main/docs/vmangos-timing-check.png)).
+![VanillaFixes shows the list of mods](docs/messagebox-dlls.png)
 
-## Compiling
+To switch a mod off, put a `#` in front of its name in `dlls.txt`.
 
-VanillaFixes can be built with MSVC or MinGW. A recent version of the Windows SDK (10.0.22000.0+) and [CMake](https://cmake.org) is required. Ninja (https://ninja-build.org) or Visual Studio can be used to build the project.
+**Do you use a changed game file, such as `WoW_tweaked.exe`?** Drag it onto `VanillaFixes.exe` to start it. Keep the normal `WoW.exe` in the folder too, because some servers check that it is there. You can also make a shortcut: right-click your VanillaFixes shortcut, choose **Properties**, and add the name after the text in the **Target** box, [like this](docs/shortcut.png).
 
-To build with Ninja, open the x86 VS Native Tools command prompt and run the following commands in the project directory:
+## Questions
 
-```
-git submodule update --init
+<details>
+<summary><b>What does VanillaFixes do exactly?</b></summary><br>
 
-mkdir build
-cd build
+World of Warcraft is from 2004, when a PC had one processor core. When the game sees more than one, as in every PC today, it uses an old clock that ticks only 64 times a second. That makes movement choppy, no matter how fast your PC is.
 
-cmake -G Ninja ..
-ninja
-```
+VanillaFixes switches the game to a precise clock. It does this while the game starts, and it is gone before you see the login screen.
+
+</details>
+
+<details>
+<summary><b>Can I get banned for using it?</b></summary><br>
+
+Nobody can promise that you won't, so you use it at your own risk. VanillaFixes doesn't cheat and doesn't change how the game plays. Hannes Mann found no sign that it gets in the way of the game's anti-cheat, and this version works the same way. If you want to be sure, ask your server.
+
+</details>
+
+<details>
+<summary><b>Does it work with my version of the game?</b></summary><br>
+
+It is made for 1.12.1 and older versions down to 1.6.1. This version has been tested with 1.12.1 on Windows 11.
+
+It does not work with The Burning Crusade, Wrath of the Lich King or Blizzard's own WoW Classic.
+
+</details>
+
+<details>
+<summary><b>The text or the mouse pointer is too small</b></summary><br>
+
+VanillaFixes stops Windows from stretching the game. That makes the picture sharp, but everything is smaller on a screen with a high resolution. Try **UI Scale** in the game's options first.
+
+Is that not enough? Then let Windows stretch the game again:
+
+1. Right-click `WoW.exe` and choose **Properties**.
+2. Open the **Compatibility** tab and click **Change high DPI settings**.
+3. Tick **Override high DPI scaling behavior**, choose **System** in the list below it, and click **OK** twice.
+
+</details>
+
+<details>
+<summary><b>What is DXVK, and do I need it?</b></summary><br>
+
+DXVK is an extra that draws the game in a more modern way. It can give you more FPS if your graphics card isn't too old. You don't need it, and it is not part of this download.
+
+- **Do you have it already?** Yes, if there is a file called `d3d9.dll` in your World of Warcraft folder. It keeps working.
+- **Do you want it?** Download `vanillafixes-1.5.3-dxvk.zip` from the [original VanillaFixes](https://github.com/hannesmann/vanillafixes/releases/tag/v1.5.3) and copy only `d3d9.dll` and `dxvk.conf` to your World of Warcraft folder.
+- **Do you want to switch it off?** Move `d3d9.dll` out of your World of Warcraft folder.
+
+</details>
+
+<details>
+<summary><b>The screen goes black for a moment when I click on another window</b></summary><br>
+
+This usually comes from DXVK, not from VanillaFixes. Move `d3d9.dll` out of your World of Warcraft folder to play without it.
+
+</details>
+
+<details>
+<summary><b>My antivirus warns me about VanillaFixes</b></summary><br>
+
+VanillaFixes starts the game and adds its fix to it while it loads. Some antivirus programs don't like that, because harmful programs can do it too. The original VanillaFixes has the same problem.
+
+Only download VanillaFixes from this page. If your antivirus has removed a file, tell it to allow VanillaFixes and copy the files to your World of Warcraft folder again. Everything VanillaFixes does can be read on this page by anyone who knows programming.
+
+</details>
+
+<details>
+<summary><b>What are all these files in my folder?</b></summary><br>
+
+| File | What it is |
+|---|---|
+| `VanillaFixes.exe` | Start the game with this |
+| `VfPatcher.dll` | The fix itself. It has to be in the same folder as `VanillaFixes.exe` |
+| `dlls.txt` | The list of your mods |
+| `dlls.txt.cache` | Remembers which mods you said OK to |
+| `VanillaFixes_d3d9.log` and `WoW_d3d9.log` | Notes written by DXVK. You can delete them |
+| `d3d9.dll.disabled` | DXVK, after VanillaFixes has switched it off for you |
+
+</details>
+
+## Something went wrong?
+
+<details>
+<summary><b>Every message and what to do</b></summary><br>
+
+| The message says | What to do |
+|---|---|
+| **VanillaFixes will load additional DLLs listed in dlls.txt** | Nothing is wrong. This is the list of your mods. Click **OK**. |
+| **...not found. Extract VanillaFixes into the same directory as the game** | VanillaFixes is not in the right folder. Copy its files to the folder with `WoW.exe` in it. |
+| **VfPatcher.dll not found** | This file is missing. Copy it to your World of Warcraft folder again. If it disappears, your antivirus has probably removed it. |
+| **VfPatcher.dll could not be loaded** | Your version of the game is not supported. VanillaFixes needs 1.12.1, or an older version down to 1.6.1. |
+| **[name of a mod] could not be loaded** | This mod is damaged or not made for your version of the game. Download it again, or put a `#` in front of its name in `dlls.txt` to play without it. |
+| **[name of a mod] was not loaded properly** or **...was not loaded by the launcher** | The mod itself has a problem. Look for a newer version of it, or put a `#` in front of its name in `dlls.txt`. |
+| **...access to the game was denied** | Your antivirus has probably stopped VanillaFixes. Tell it to allow VanillaFixes. |
+| **...could not be started** | Right-click `WoW.exe`, choose **Properties**, open the **Compatibility** tab, and untick **Run this program in compatibility mode** and **Run this program as an administrator**. |
+| **DXVK self-test failed** | DXVK doesn't work on your PC. See below. |
+| **"d3d9.dll" could not be renamed** | Close the game and move `d3d9.dll` out of your World of Warcraft folder yourself. |
+| **...is the VanillaFixes launcher and not the game** | `VanillaFixes.exe` was renamed to `WoW.exe`. Give it its own name back, and put the real `WoW.exe` in the folder. |
+| **Your processor does not support the "Invariant TSC" feature** | Your PC is too old for VanillaFixes (from before about 2007). |
+| **The path of the game directory is too long** | Move your World of Warcraft folder to a shorter place, such as `C:\WoW`. |
+
+</details>
+
+<details>
+<summary><b>"DXVK self-test failed"</b></summary><br>
+
+![The DXVK message](docs/messagebox-dxvk-selftest.png)
+
+- Click **Yes** to play without DXVK. VanillaFixes switches it off for you and starts the game again.
+- Click **No** to try it anyway. On a few PCs the game works even though the test has failed.
+
+Do you want DXVK to work? Update the driver of your graphics card first. If you have a laptop with two graphics chips, open the Windows **Settings**, go to **System**, **Display**, **Graphics**, add `VanillaFixes.exe` and `WoW.exe`, and choose **High performance** for both.
+
+</details>
+
+**Still stuck?** [Ask here](https://github.com/Fostercare5988/VanillaFixes/issues). Tell us what you did and what the message said. A picture of the message helps a lot.
+
+---
+
+**For programmers and the curious:** [how it works, what changed in detail and how to build it](docs/TECHNICAL.md)
+
+VanillaFixes was made by [Hannes Mann](https://github.com/hannesmann), with help from Nolin7777, Daribon and veechs. This version is by [Fostercare5988](https://github.com/Fostercare5988). It is free and open source ([MIT license](LICENSE)).
