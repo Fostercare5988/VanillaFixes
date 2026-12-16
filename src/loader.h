@@ -2,23 +2,26 @@
 
 #include <windows.h>
 
+// Additional DLLs listed in dlls.txt
 typedef struct {
-	// Additional DLLs that the launcher should load
-	LPWSTR *pAdditionalDLLs;
-	// Number of arguments in pAdditionalDLLs
-	int nAdditionalDLLs;
-	// If the list of additional DLLs was updated since last launch
-	BOOL listModified;
-} VF_DLL_LIST_PARSE_DATA, *PVF_DLL_LIST_PARSE_DATA;
+	// Directory of dlls.txt, ending with a backslash
+	WCHAR directory[MAX_PATH];
+	// Number of DLLs in the list
+	int count;
+	// Absolute paths, in the same order as dlls.txt
+	WCHAR paths[][MAX_PATH];
+} VF_DLL_LIST, *PVF_DLL_LIST;
 
-// Parse dlls.txt into a list, excluding any DLLs that are not found in the game directory
-void LoaderParseConfig(LPCWSTR pModulePath, LPCWSTR pConfigPath, PVF_DLL_LIST_PARSE_DATA pOutput);
+// Read dlls.txt from a directory, excluding any DLLs that don't exist. The list must be freed with LocalFree.
+// Returns NULL if there is no dlls.txt in this directory.
+PVF_DLL_LIST LoaderReadList(LPCWSTR pDirectory);
 
-// Update dlls.txt.cache
-void LoaderUpdateCacheState(LPCWSTR pConfigPath, PVF_DLL_LIST_PARSE_DATA pOutput);
+// Convert a list to text with one DLL per line. The text must be freed with LocalFree.
+// Paths are relative to the directory of dlls.txt (if possible) unless absolutePaths is set.
+LPWSTR LoaderListText(const VF_DLL_LIST* pList, BOOL absolutePaths);
 
-// Convert VF_DLL_LIST_PARSE_DATA to a list of DLLs
-LPWSTR LoaderListText(LPCWSTR pModulePath, PVF_DLL_LIST_PARSE_DATA pInput);
+// Check if this is the same list that was saved by LoaderSaveList
+BOOL LoaderIsListSaved(const VF_DLL_LIST* pList);
 
-// Function to load a DLL into the game process
-int RemoteLoadLibrary(LPWSTR pDllPath, HANDLE hTargetProcess);
+// Save the list to dlls.txt.cache, or delete this file if the list is empty
+void LoaderSaveList(const VF_DLL_LIST* pList);

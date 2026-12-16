@@ -57,3 +57,8 @@ bin/
 
 # Notepad++ temp files
 *.bak
+
+# Private notes and settings, never published
+CLAUDE.md
+AGENTS.md
+.claude/

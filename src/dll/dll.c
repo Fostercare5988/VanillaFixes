@@ -1,169 +1,234 @@
 #include <windows.h>
-#include <shlwapi.h>
-#include <stdlib.h>
-#include <timeapi.h>
 #include <intrin.h>
-
-#include <MinHook.h>
-
-#include "macros.h"
+#include <shlwapi.h>
 
 #include "loader.h"
 #include "memory.h"
 #include "os.h"
 #include "tsc.h"
 
-// Addresses found by SearchMemory procedure
+// VfPatcher.dll is loaded before any game code has been executed and removes itself before the login screen appears:
+//
+// 1. DllMain searches for the game's timer functions and replaces TimeKeeper and GetCPUFrequency.
+// 2. The game creates a thread for TimeKeeper. The original function would stay active in the background and adjust the
+//    timer during gameplay. Our replacement returns immediately.
+// 3. The game calls GetCPUFrequency on the main thread. Our replacement configures the timer, initializes other mods,
+//    restores the original functions and unloads the DLL.
+
+// Functions and variables that are used by assembly code must be marked to prevent the compiler from removing them ("used")
+// or warning about them ("unused")
+#ifdef _MSC_VER
+#define USED_BY_ASM
+#else
+#define USED_BY_ASM __attribute__((used, unused))
+#endif
+
+// Handle to this module and the function that is used to unload it
+static USED_BY_ASM HMODULE g_hSelf;
+static USED_BY_ASM BOOL (WINAPI* g_pFreeLibrary)(HMODULE);
+
 static VF_ADDRESSES g_addresses;
 
-// Handle to this module, for unloading on exit
-static HMODULE g_hSelf = NULL;
+// When the DLL was loaded, used to calibrate the timer
+static VF_TIME_SAMPLE g_loadTime;
 
-// Flag to indicate whether the main thread has finished execution
-static volatile BOOL g_mainThreadFinished = FALSE;
+// Handle to the TimeKeeper thread, set by the thread itself
+static volatile HANDLE g_hTimeKeeperThread;
 
-// Hooked OsTimeManager::TimeKeeper to apply our changes and prevent it from running in the background during gameplay
-DWORD WINAPI VfTimeKeeperThreadProc(LPVOID lpParameter) {
-	// Increase the process timer resolution up to a cap of 0.5 ms
-	IncreaseTimerResolution(5000);
+// Size of a JMP instruction with a relative address
+#define JMP_SIZE 5
 
-	// Disable Windows 11 power throttling for the process
-	SetPowerThrottlingState(PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, FALSE);
-	SetPowerThrottlingState(PROCESS_POWER_THROTTLING_EXECUTION_SPEED, FALSE);
+typedef struct {
+	PBYTE pTarget;
+	BYTE originalCode[JMP_SIZE];
+} VF_HOOK, *PVF_HOOK;
 
-	// Calibrate the game timer using QueryPerformanceFrequency
-	*g_addresses.pTimerTicksPerSecond = CalibrateTSC();
-	DebugOutputF(L"timerTicksPerSecond=%lld", *g_addresses.pTimerTicksPerSecond);
-	*g_addresses.pTimerToMilliseconds = 1000.0 / *g_addresses.pTimerTicksPerSecond;
+static VF_HOOK g_timeKeeperHook;
+static VF_HOOK g_getCPUFrequencyHook;
+
+static BOOL WriteCode(PBYTE pTarget, const BYTE* pCode) {
+	DWORD oldProtect;
+	if(!VirtualProtect(pTarget, JMP_SIZE, PAGE_EXECUTE_READWRITE, &oldProtect)) {
+		return FALSE;
+	}
+
+	CopyMemory(pTarget, pCode, JMP_SIZE);
+
+	VirtualProtect(pTarget, JMP_SIZE, oldProtect, &oldProtect);
+	FlushInstructionCache(GetCurrentProcess(), pTarget, JMP_SIZE);
+	return TRUE;
+}
+
+// Redirect a function. No other thread can be executing it, and the original can't be called until the hook is removed.
+static BOOL InstallHook(PVF_HOOK pHook, PBYTE pTarget, PVOID pReplacement) {
+	BYTE jmp[JMP_SIZE] = { 0xE9 };
+	LONG distance = (LONG)((PBYTE)pReplacement - (pTarget + JMP_SIZE));
+	CopyMemory(&jmp[1], &distance, sizeof(distance));
+
+	CopyMemory(pHook->originalCode, pTarget, JMP_SIZE);
+	if(!WriteCode(pTarget, jmp)) {
+		return FALSE;
+	}
+
+	pHook->pTarget = pTarget;
+	return TRUE;
+}
+
+static void RemoveHook(PVF_HOOK pHook) {
+	if(pHook->pTarget) {
+		WriteCode(pHook->pTarget, pHook->originalCode);
+		pHook->pTarget = NULL;
+	}
+}
+
+// Replaces OsTimeManager::TimeKeeper
+static DWORD WINAPI VfTimeKeeper(LPVOID lpParameter) {
+	// This thread is still executing code in this module, so the main thread has to wait for it to exit before unloading
+	DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), (LPHANDLE)&g_hTimeKeeperThread,
+		SYNCHRONIZE, FALSE, 0);
+	return 0;
+}
+
+static void ConfigureTimer(void) {
+	LONGLONG ticksPerSecond = CalibrateTSC(&g_loadTime);
+	double toMilliseconds = 1000.0 / (double)ticksPerSecond;
+	// Continue from the current value of GetTickCount, which is what the game has been using until now
+	double offset = (double)GetTickCount() - (double)(LONGLONG)__rdtsc() * toMilliseconds;
+
+	*g_addresses.pTimerTicksPerSecond = ticksPerSecond;
+	*g_addresses.pTimerToMilliseconds = toMilliseconds;
+	*g_addresses.pTimerOffset = offset;
 	*g_addresses.pUseTSC = TRUE;
 
-	// Align TSC with GTC
-	*g_addresses.pTimerOffset = GetTickCount() - (__rdtsc() * *g_addresses.pTimerToMilliseconds);
-	DebugOutputF(L"timerOffset=%.0lf", *g_addresses.pTimerOffset);
+	// The game assumes the TSC frequency is equal to the CPU frequency
+	*g_addresses.pCPUFrequencyLow = (DWORD)ticksPerSecond;
+	*g_addresses.pCPUFrequencyHigh = (DWORD)(ticksPerSecond >> 32);
 
-	while(!g_mainThreadFinished) {
-		Sleep(1);
-	}
-
-	DebugOutputF(L"Done! Unloading from process %lu...", GetCurrentProcessId());
-	FreeLibraryAndExitThread(g_hSelf, 0);
+	DebugOutputF(L"Timer frequency is %lu kHz", (DWORD)(ticksPerSecond / 1000));
 }
 
-typedef DWORD (*PLOAD)();
+typedef DWORD (*PLOAD)(void);
 
-// Function to call load functions in DLLs loaded by the included launcher
-void InitAdditionalDLLs() {
-	LPWSTR pWowDirectory = malloc(MAX_PATH * sizeof(WCHAR));
-	GetModuleFileName(NULL, pWowDirectory, MAX_PATH);
-	// Remove the file name from the directory path
-	PathRemoveFileSpec(pWowDirectory);
+// Call the Load function in DLLs that were loaded by the launcher
+static void InitAdditionalDLLs(void) {
+	WCHAR directory[MAX_PATH];
 
-	LPWSTR pConfigPath = malloc(MAX_PATH * sizeof(WCHAR));
-	PathCombine(pConfigPath, pWowDirectory, L"dlls.txt");
+	// Search for dlls.txt in the same order as the launcher
+	GetModuleFileName(g_hSelf, directory, MAX_PATH);
+	PathRemoveFileSpec(directory);
+	PVF_DLL_LIST pList = LoaderReadList(directory);
+	if(!pList) {
+		GetModuleFileName(NULL, directory, MAX_PATH);
+		PathRemoveFileSpec(directory);
+		pList = LoaderReadList(directory);
+	}
 
-	// Obtain a list of any additional DLLs that should have been loaded by the launcher
-	VF_DLL_LIST_PARSE_DATA dllListData = {0};
-	LoaderParseConfig(pWowDirectory, pConfigPath, &dllListData);
-
-	if(dllListData.pAdditionalDLLs) {
-		for(int i = 0; i < dllListData.nAdditionalDLLs; i++) {
-			// Is the DLL loaded into the process?
-			HMODULE moduleHandle = GetModuleHandle(dllListData.pAdditionalDLLs[i]);
-
-			if(moduleHandle) {
-				DebugOutputF(L"Handle was found for %ls", dllListData.pAdditionalDLLs[i]);
-				PLOAD pLoad = (PLOAD)GetProcAddress(moduleHandle, "Load");
-				// Does this DLL export a load function?
-				if(pLoad) {
-					DWORD result = pLoad();
-					DebugOutputF(L"Load function was found for %ls, result=%d", dllListData.pAdditionalDLLs[i], result);
-
-					// Did the load function return an error?
-					if(result) {
-						MessageBoxF(L"DLL %ls was not loaded properly (load function failed)",
-							dllListData.pAdditionalDLLs[i]);
-					}
-				}
-			}
-			else {
-				MessageBoxF(L"DLL %ls was not loaded properly (no module handle)",
-					dllListData.pAdditionalDLLs[i]);
-			}
-
-			free(dllListData.pAdditionalDLLs[i]);
+	for(int i = 0; pList && i < pList->count; i++) {
+		LPCWSTR pFileName = PathFindFileName(pList->paths[i]);
+		HMODULE hModule = GetModuleHandle(pList->paths[i]);
+		if(!hModule) {
+			hModule = GetModuleHandle(pFileName);
+		}
+		if(!hModule) {
+			MessageBoxF(MB_ICONERROR, L"%ls is listed in dlls.txt but was not loaded by the launcher.", pFileName);
+			continue;
 		}
 
-		free(dllListData.pAdditionalDLLs);
+		PLOAD pLoad = (PLOAD)GetProcAddress(hModule, "Load");
+		DWORD error = pLoad ? pLoad() : 0;
+		DebugOutputF(L"%ls: %ls (%lu)", pFileName, pLoad ? L"Called Load function" : L"No Load function", error);
+		if(error) {
+			MessageBoxF(MB_ICONERROR, L"%ls was not loaded properly (error %lu).", pFileName, error);
+		}
 	}
 
-	free(pConfigPath);
-	free(pWowDirectory);
+	LocalFree(pList);
 }
 
-// Hooked function on main thread to perform initialization and prevent the game from hanging
-DWORD64 VfGetCPUFrequency() {
-	// The game has built-in UI scaling which means Windows DPI scaling is unnecessary
-	// DXVK already enabled this by default (d3d9.dpiAware)
-	EnableDPIAwareness();
-	// Check for and init additional DLLs loaded by the launcher
+// Does everything that has to be done on the main thread before the game continues.
+// Returns the address of the code in the game that should be executed next.
+static USED_BY_ASM PBYTE VfMain(void) {
+	// The TimeKeeper thread was created a moment ago and may not have been scheduled yet
+	while(!g_hTimeKeeperThread) {
+		Sleep(1);
+	}
+	WaitForSingleObject(g_hTimeKeeperThread, INFINITE);
+	CloseHandle(g_hTimeKeeperThread);
+
+	ConfigureTimer();
+
+	RemoveHook(&g_timeKeeperHook);
+	RemoveHook(&g_getCPUFrequencyHook);
+
 	InitAdditionalDLLs();
 
-	// Wait until all threads have finished
-	while(!*g_addresses.pUseTSC) {
-		Sleep(1);
-	}
-
-	g_mainThreadFinished = TRUE;
-
-	// The game assumes the TSC frequency is equal to the CPU frequency
-	return *g_addresses.pTimerTicksPerSecond;
+	DebugOutputF(L"Done! Unloading from process %lu...", GetCurrentProcessId());
+	return g_addresses.pReturnCPUFrequency;
 }
 
-// Initialization function for VanillaFixes
-BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
-	g_hSelf = hinstDLL;
+// Replaces GetCPUFrequency
+//
+// FreeLibrary can't return to this function because it won't exist anymore. Instead it returns directly to the game, at the end
+// of the original GetCPUFrequency. This code loads the frequency (set by ConfigureTimer) and returns to the caller.
+#ifdef _MSC_VER
+static __declspec(naked) void VfGetCPUFrequency(void) {
+	__asm {
+		call VfMain
+		push g_hSelf // Argument for FreeLibrary
+		push eax     // Return address
+		jmp g_pFreeLibrary
+	}
+}
+#else
+static __attribute__((naked)) void VfGetCPUFrequency(void) {
+	__asm__(
+		"call _VfMain\n"
+		"pushl _g_hSelf\n" // Argument for FreeLibrary
+		"pushl %eax\n"     // Return address
+		"jmp *_g_pFreeLibrary\n"
+	);
+}
+#endif
 
-	switch(fdwReason) {
-		case DLL_PROCESS_ATTACH: {
-			// Search for addresses before the game has a chance to write to memory
-			DWORD startTime = timeGetTime();
-			if(!ScanMemory(&g_addresses)) {
-				return FALSE;
-			}
+static BOOL Attach(void) {
+	// Search for addresses before the game has a chance to write to memory
+	if(!ScanMemory(&g_addresses)) {
+		return FALSE;
+	}
 
-			DWORD scanTime = timeGetTime() - startTime;
-			DebugOutputF(L"Searching for addresses took %d ms", scanTime);
-			DebugOutputF(L"pTimeKeeperThreadProc=0x%p", g_addresses.pTimeKeeperThreadProc);
-			DebugOutputF(L"pGetCPUFrequency=0x%p", g_addresses.pGetCPUFrequency);
-			DebugOutputF(L"pUseTSC=0x%p", g_addresses.pUseTSC);
-			DebugOutputF(L"pTimerTicksPerSecond=0x%p", g_addresses.pTimerTicksPerSecond);
-			DebugOutputF(L"pTimerToMilliseconds=0x%p", g_addresses.pTimerToMilliseconds);
-			DebugOutputF(L"pTimerOffset=0x%p", g_addresses.pTimerOffset);
+	// It's too late to do anything if the game has already created the TimeKeeper thread
+	if(*g_addresses.ppTimeManager) {
+		DebugOutputF(L"The DLL must be loaded before the game has started");
+		return FALSE;
+	}
 
-			if(MH_Initialize() != MH_OK) {
-				return FALSE;
-			}
+	// The time until GetCPUFrequency is called will be used to calibrate the timer
+	g_loadTime = SampleTime();
 
-			// Hook OsTimeManager::TimeKeeper before the thread is created
-			if(MH_CreateHook(g_addresses.pTimeKeeperThreadProc, &VfTimeKeeperThreadProc, NULL) != MH_OK) {
-				return FALSE;
-			}
-			// Hook function on the main thread to perform extra tasks
-			if(MH_CreateHook(g_addresses.pGetCPUFrequency, &VfGetCPUFrequency, NULL) != MH_OK) {
-				return FALSE;
-			}
+	// The game has built-in UI scaling which means Windows DPI scaling is unnecessary
+	// Only the first attempt to change this setting is successful, and there are other mods that use a less suitable mode
+	EnableDPIAwareness();
 
-			if(MH_EnableHook(MH_ALL_HOOKS) != MH_OK) {
-				return FALSE;
-			}
+	// During startup the game calls Sleep(10) twice for every logical processor, to find out which of them share a core.
+	// This takes 2 * 15.6 ms per processor unless the timer resolution has been increased.
+	IncreaseTimerResolution();
+	DisablePowerThrottling();
 
-			break;
-		}
-		case DLL_PROCESS_DETACH: {
-			MH_DisableHook(MH_ALL_HOOKS);
-			MH_Uninitialize();
-			break;
-		}
+	return InstallHook(&g_timeKeeperHook, g_addresses.pTimeKeeper, &VfTimeKeeper) &&
+		InstallHook(&g_getCPUFrequencyHook, g_addresses.pGetCPUFrequency, &VfGetCPUFrequency);
+}
+
+BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD reason, LPVOID pReserved) {
+	if(reason == DLL_PROCESS_ATTACH) {
+		g_hSelf = hInstance;
+		g_pFreeLibrary = FreeLibrary;
+		return Attach();
+	}
+
+	// Don't leave anything behind if the DLL is unloaded early. There is no need to clean up if the process is exiting.
+	if(reason == DLL_PROCESS_DETACH && !pReserved) {
+		RemoveHook(&g_timeKeeperHook);
+		RemoveHook(&g_getCPUFrequencyHook);
 	}
 
 	return TRUE;

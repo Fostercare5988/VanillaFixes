@@ -2,19 +2,9 @@
 
 #include <windows.h>
 
-typedef struct {
-	// Arguments that should be passed to WoW
-	LPWSTR *pWowArgs;
-	// Number of arguments in pWowArgs
-	int nWowArgs;
-	// The game executable path
-	LPWSTR pWowExePath;
-	// If -selftest has been passed to VanillaFixes
-	BOOL isSelfTestExecutable;
-} VF_CMDLINE_PARSE_DATA, *PVF_CMDLINE_PARSE_DATA;
-
-// Parse the process command line into a list
-void CmdLineParse(int argc, WCHAR **argv, PVF_CMDLINE_PARSE_DATA pOutput);
-
-// Format the game command line
-LPWSTR CmdLineFormat(PVF_CMDLINE_PARSE_DATA pInput);
+// Split the command line of the launcher into the game executable and arguments that should be passed to the game.
+//
+// pLauncherPath is the absolute path of the launcher.
+// pGamePath must have room for MAX_PATH characters and contain the path of the default executable.
+// Returns the command line for the game, which must be freed with LocalFree.
+LPWSTR CmdLineParse(LPCWSTR pCmdLine, LPCWSTR pLauncherPath, LPWSTR pGamePath);

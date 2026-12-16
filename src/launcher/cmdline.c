@@ -1,83 +1,69 @@
 #include <windows.h>
 #include <shlwapi.h>
-#include <stdlib.h>
 
 #include "cmdline.h"
-#include "selftest.h"
+#include "os.h"
 
-static void AppendArg(LPWSTR pArg, PVF_CMDLINE_PARSE_DATA pOutput) {
-	int argsBufSize = (pOutput->nWowArgs + 1) * sizeof(LPWSTR);
-	pOutput->pWowArgs = realloc(pOutput->pWowArgs, argsBufSize);
-	pOutput->nWowArgs++;
+// If the argument is an executable file, get the absolute path
+static BOOL GetExecutablePath(LPCWSTR pArg, LPCWSTR pLauncherPath, LPWSTR pResult) {
+	WCHAR arg[MAX_PATH];
+	lstrcpyn(arg, pArg, MAX_PATH);
+	PathUnquoteSpaces(arg);
 
-	// The size of this buffer must be set to MAX_PATH
-	LPWSTR pEscapedArg = malloc(MAX_PATH * sizeof(WCHAR));
-	wcscpy(pEscapedArg, pArg);
-	PathQuoteSpaces(pEscapedArg);
+	if(StrCmpI(PathFindExtension(arg), L".exe") != 0) {
+		return FALSE;
+	}
 
-	pOutput->pWowArgs[pOutput->nWowArgs - 1] = pEscapedArg;
+	// Search in the directory of the launcher first, then in the current directory
+	WCHAR directory[MAX_PATH];
+	WCHAR combined[MAX_PATH];
+	lstrcpyn(directory, pLauncherPath, MAX_PATH);
+	PathRemoveFileSpec(directory);
+	BOOL exists = PathCombine(combined, directory, arg) && IsFile(combined);
+
+	DWORD length = GetFullPathName(exists ? combined : arg, MAX_PATH, pResult, NULL);
+	return length > 0 && length < MAX_PATH;
 }
 
-static BOOL IsSelfTestArg(LPWSTR pArg) {
-	return StrStrI(pArg, VF_SELFTEST_ARG) == pArg;
-}
+LPWSTR CmdLineParse(LPCWSTR pCmdLine, LPCWSTR pLauncherPath, LPWSTR pGamePath) {
+	// The arguments for the game are never longer than all arguments combined
+	int argsSize = lstrlen(pCmdLine) + 2;
+	LPWSTR pGameArgs = LocalAlloc(LPTR, argsSize * sizeof(WCHAR));
+	// The path of the executable will have quotes around it
+	int resultSize = argsSize + MAX_PATH + 2;
+	LPWSTR pResult = LocalAlloc(LPTR, resultSize * sizeof(WCHAR));
 
-static BOOL IsWowExe(LPWSTR pArg) {
-	return !!StrStrI(pArg, L".exe");
-}
+	if(pGameArgs && pResult) {
+		LPWSTR pEnd = pGameArgs;
 
-static BOOL IsLauncherExe(LPWSTR pArg) {
-	return !!StrStrI(pArg, L"VanillaFixes.exe");
-}
+		for(LPCWSTR pArg = PathGetArgs(pCmdLine), pNextArg; *pArg; pArg = pNextArg) {
+			pNextArg = PathGetArgs(pArg);
 
-void CmdLineParse(int argc, WCHAR **argv, PVF_CMDLINE_PARSE_DATA pOutput) {
-	for(int i = 1; i < argc; ++i) {
-		// Is this executable responsible for running the DXVK self-test?
-		if(IsSelfTestArg(argv[i])) {
-			pOutput->isSelfTestExecutable = TRUE;
-		}
-		// Is this argument an executable file?
-		else if(IsWowExe(argv[i])) {
-			// Is this argument the VanillaFixes launcher?
-			if(!IsLauncherExe(argv[i])) {
-				// If not, use it as a potential game executable
-				pOutput->pWowExePath = argv[i];
+			// Copy the argument without changing anything, including quotes
+			LPWSTR pCopy = pEnd + 1;
+			lstrcpyn(pCopy, pArg, (int)(pNextArg - pArg) + 1);
+			StrTrim(pCopy, L" ");
+			if(!*pCopy) {
+				continue;
+			}
+
+			WCHAR path[MAX_PATH];
+			if(GetExecutablePath(pCopy, pLauncherPath, path)) {
+				// Ignore the launcher itself. This argument exists if VanillaFixes was started by a program that forgot to add quotes
+				// to a path with spaces.
+				if(StrCmpI(PathFindFileName(path), PathFindFileName(pLauncherPath)) != 0) {
+					lstrcpy(pGamePath, path);
+				}
+			}
+			else {
+				*pEnd = L' ';
+				pEnd = pCopy + lstrlen(pCopy);
 			}
 		}
-		else {
-			// If the argument is not an executable, pass it on to WoW
-			AppendArg(argv[i], pOutput);
-		}
-	}
-}
 
-LPWSTR CmdLineFormat(PVF_CMDLINE_PARSE_DATA pInput) {
-	LPWSTR pCmdLine = calloc(MAX_PATH, sizeof(WCHAR));
-
-	// First, copy the name of the game executable into the command line
-	wcscpy(pCmdLine, pInput->pWowExePath);
-	PathQuoteSpaces(pCmdLine);
-
-	// Calculate the characters (including NUL) required to hold all arguments
-	int requiredChars = wcslen(pCmdLine) + 1;
-	for(int i = 0; i < pInput->nWowArgs; ++i) {
-		requiredChars += 1 + wcslen(pInput->pWowArgs[i]);
+		wnsprintf(pResult, resultSize, L"\"%ls\"%ls", pGamePath, pGameArgs);
 	}
 
-	if(requiredChars > MAX_PATH) {
-		pCmdLine = realloc(pCmdLine, requiredChars * sizeof(WCHAR));
-	}
-
-	// Copy the arguments into the command line
-	LPWSTR pCurrent = pCmdLine + wcslen(pCmdLine);
-	for(int i = 0; i < pInput->nWowArgs; ++i) {
-		*(pCurrent++) = L' ';
-		wcscpy(pCurrent, pInput->pWowArgs[i]);
-		pCurrent += wcslen(pInput->pWowArgs[i]);
-	}
-
-	// End with NUL
-	*pCurrent = L'\0';
-
-	return pCmdLine;
+	LocalFree(pGameArgs);
+	return pResult;
 }

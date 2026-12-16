@@ -1,0 +1,36 @@
+// Version information shared by the DLL and launcher. Define VF_FILENAME, VF_NAME, VF_DESCRIPTION and VF_FILETYPE
+// before including this file.
+
+#include <winver.h>
+
+#define VF_VERSION        2,0,0,0
+#define VF_VERSION_STRING "2.0.0.0"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     VF_VERSION
+PRODUCTVERSION  VF_VERSION
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0x0L
+FILEOS          VOS__WINDOWS32
+FILETYPE        VF_FILETYPE
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040904B0"
+		BEGIN
+			VALUE "CompanyName",      "Fostercare5988"
+			VALUE "FileDescription",  VF_DESCRIPTION
+			VALUE "FileVersion",      VF_VERSION_STRING
+			VALUE "InternalName",     VF_NAME
+			VALUE "LegalCopyright",   "Copyright (c) 2026 Fostercare5988 (based on VanillaFixes by Hannes Mann)"
+			VALUE "OriginalFilename", VF_FILENAME
+			VALUE "ProductName",      "VanillaFixes"
+			VALUE "ProductVersion",   VF_VERSION_STRING
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x0409, 1200
+	END
+END

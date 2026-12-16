@@ -1,198 +1,124 @@
 #include <windows.h>
 #include <shlwapi.h>
 
-#include "macros.h"
-
 #include "loader.h"
+#include "os.h"
 #include "textfile.h"
 
-static void AppendArg(LPWSTR pArg, PVF_DLL_LIST_PARSE_DATA pOutput) {
-	int argsBufSize = (pOutput->nAdditionalDLLs + 1) * sizeof(LPWSTR);
-	pOutput->pAdditionalDLLs = realloc(pOutput->pAdditionalDLLs, argsBufSize);
-	pOutput->pAdditionalDLLs[pOutput->nAdditionalDLLs++] = pArg;
+// Add a line from dlls.txt to the list if it is the path of an existing file
+static void AddPath(PVF_DLL_LIST pList, LPWSTR pLine) {
+	for(LPWSTR pChar = pLine; *pChar; pChar++) {
+		if(*pChar == L'/') {
+			*pChar = L'\\';
+		}
+	}
+
+	// Relative paths start in the directory of dlls.txt (and NOT the current directory)
+	LPWSTR pPath = pList->paths[pList->count];
+	if(!PathCombine(pPath, pList->directory, pLine) || !IsFile(pPath)) {
+		return;
+	}
+
+	for(int i = 0; i < pList->count; i++) {
+		if(StrCmpI(pList->paths[i], pPath) == 0) {
+			return;
+		}
+	}
+
+	pList->count++;
 }
 
-// Normalize a path relative to pBase
-static LPWSTR NormalizePath(LPCWSTR pBase, LPCWSTR pPath) {
-	LPWSTR pAbsolutePath = calloc(MAX_PATH, sizeof(WCHAR));
-	// If the path is relative, assume the file exists in pBase (and NOT the current directory)
-	if(PathIsRelative(pPath)) {
-		PathCombine(pAbsolutePath, pBase, pPath);
-	}
-	else {
-		wcscpy(pAbsolutePath, pPath);
+PVF_DLL_LIST LoaderReadList(LPCWSTR pDirectory) {
+	WCHAR configPath[MAX_PATH];
+	LPWSTR pText = PathCombine(configPath, pDirectory, L"dlls.txt") ? ReadTextFile(configPath) : NULL;
+	if(!pText) {
+		return NULL;
 	}
 
-	// Normalize path separators
-	for(int i = 0; i < MAX_PATH && pAbsolutePath[i]; i++) {
-		if(pAbsolutePath[i] == L'/') {
-			pAbsolutePath[i] = L'\\';
+	// Make room for one path per line
+	int lines = 1;
+	for(LPWSTR pChar = pText; *pChar; pChar++) {
+		if(*pChar == L'\n') {
+			lines++;
 		}
 	}
 
-	// Remove navigation elements such as "." and ".."
-	LPWSTR pCanonicalizedPath = calloc(MAX_PATH, sizeof(WCHAR));
-	PathCanonicalize(pCanonicalizedPath, pAbsolutePath);
-	free(pAbsolutePath);
+	PVF_DLL_LIST pList = LocalAlloc(LPTR, sizeof(VF_DLL_LIST) + lines * sizeof(pList->paths[0]));
+	if(pList) {
+		lstrcpyn(pList->directory, pDirectory, MAX_PATH);
+		PathAddBackslash(pList->directory);
 
-	// Return the absolute canonicalized path
-	return pCanonicalizedPath;
+		for(LPWSTR pLine = pText, pNextLine; pLine; pLine = pNextLine) {
+			pNextLine = StrChr(pLine, L'\n');
+			if(pNextLine) {
+				*pNextLine++ = L'\0';
+			}
+
+			// Explorer adds quotes to copied paths and some editors add a byte order mark to the start of the file
+			StrTrim(pLine, L" \t\r\"\xFEFF");
+			if(*pLine && *pLine != L'#') {
+				AddPath(pList, pLine);
+			}
+		}
+	}
+
+	LocalFree(pText);
+	return pList;
 }
 
-void LoaderParseConfig(LPCWSTR pModulePath, LPCWSTR pConfigPath, PVF_DLL_LIST_PARSE_DATA pOutput) {
-	// Store a cache of the DLLs that have been accepted and loaded by the user in the past
-	LPWSTR pConfigCachePath = calloc(MAX_PATH, sizeof(WCHAR));
-	swprintf(pConfigCachePath, MAX_PATH, L"%ls.cache", pConfigPath);
-
-	// If we have a list of DLLs that should be loaded
-	if(GetFileAttributes(pConfigPath) != INVALID_FILE_ATTRIBUTES) {
-		int nLines = 0;
-		int nCachedLines = 0;
-
-		// Read dlls.txt and dlls.txt.cache
-		LPWSTR* pLines = FromTextFile(pConfigPath, &nLines, TRUE);
-		LPWSTR* pCachedLines = FromTextFile(pConfigCachePath, &nCachedLines, FALSE);
-		if(pLines) {
-			for(int i = 0; i < nLines; i++) {
-				// Normalize the path entered by the user
-				LPWSTR pNormalizedPath = NormalizePath(pModulePath, pLines[i]);
-				free(pLines[i]);
-
-				DWORD attribs = GetFileAttributes(pNormalizedPath);
-				// The path is only considered a valid candidate if it exists and is not a directory
-				if(attribs == INVALID_FILE_ATTRIBUTES || attribs & FILE_ATTRIBUTE_DIRECTORY) {
-					free(pNormalizedPath);
-				}
-				else {
-					AppendArg(pNormalizedPath, pOutput);
-				}
-			}
-
-			free(pLines);
-		}
-
-		if(pCachedLines) {
-			// Does the list length match the cached length?
-			if(pOutput->nAdditionalDLLs == nCachedLines) {
-				for(int i = 0; i < pOutput->nAdditionalDLLs; i++) {
-					// Do list items match and are in the same order?
-					if(StrCmpI(pOutput->pAdditionalDLLs[i], pCachedLines[i])) {
-						pOutput->listModified = TRUE;
-						break;
-					}
-				}
-			}
-			// If the list length has changed, the list is modified
-			else {
-				pOutput->listModified = TRUE;
-			}
-
-			for(int i = 0; i < nCachedLines; i++) {
-				free(pCachedLines[i]);
-			}
-			free(pCachedLines);
-		}
-		// If no cache was present, the list is new/modified
-		else {
-			pOutput->listModified = TRUE;
-		}
+LPWSTR LoaderListText(const VF_DLL_LIST* pList, BOOL absolutePaths) {
+	// Every line consists of a path and CR+LF
+	LPWSTR pText = LocalAlloc(LPTR, (pList->count * (MAX_PATH + 2) + 1) * sizeof(WCHAR));
+	if(!pText) {
+		return NULL;
 	}
 
-	free(pConfigCachePath);
-}
+	LPWSTR pEnd = pText;
+	int directoryLength = lstrlen(pList->directory);
 
-void LoaderUpdateCacheState(LPCWSTR pConfigPath, PVF_DLL_LIST_PARSE_DATA pOutput) {
-	LPWSTR pConfigCachePath = calloc(MAX_PATH, sizeof(WCHAR));
-	swprintf(pConfigCachePath, MAX_PATH, L"%ls.cache", pConfigPath);
-
-	// If we have active DLLs, save them to a text file
-	if(pOutput->nAdditionalDLLs) {
-		ToTextFile(pConfigCachePath, pOutput->pAdditionalDLLs, pOutput->nAdditionalDLLs);
-	}
-	// If we have no additional DLLs, but an old "dlls.txt.cache" sitting around
-	else if(GetFileAttributes(pConfigCachePath) != INVALID_FILE_ATTRIBUTES) {
-		DeleteFile(pConfigCachePath);
-	}
-
-	free(pConfigCachePath);
-}
-
-LPWSTR LoaderListText(LPCWSTR pModulePath, PVF_DLL_LIST_PARSE_DATA pInput) {
-	// Determine the number of required characters for the list
-	int requiredChars = 1;
-	for(int i = 0; i < pInput->nAdditionalDLLs; i++) {
-		BOOL useNewLine = (i < pInput->nAdditionalDLLs - 1);
-		requiredChars += wcslen(pInput->pAdditionalDLLs[i]) + (useNewLine ? 2 : 0);
-	}
-
-	// Pointer to start of text
-	LPWSTR pText = calloc(requiredChars, sizeof(WCHAR));
-	// Pointer to current line
-	LPWSTR pCurrent = pText;
-
-	for(int i = 0; i < pInput->nAdditionalDLLs; i++) {
-		// Append CRLF unless this is the last line
-		BOOL useNewLine = (i < pInput->nAdditionalDLLs - 1);
-		LPWSTR pDllName = pInput->pAdditionalDLLs[i];
-		// If the start of the string contains the module path, truncate it
-		if(StrStrI(pDllName, pModulePath) == pDllName) {
-			pDllName += wcslen(pModulePath) + 1;
+	for(int i = 0; i < pList->count; i++) {
+		LPCWSTR pPath = pList->paths[i];
+		if(!absolutePaths && StrCmpNI(pPath, pList->directory, directoryLength) == 0) {
+			pPath += directoryLength;
 		}
 
-		wcscpy(pCurrent, pDllName);
-		pCurrent += wcslen(pDllName);
-
-		if(useNewLine) {
-			*pCurrent = L'\r';
-			pCurrent++;
-			*pCurrent = L'\n';
-			pCurrent++;
+		if(i > 0) {
+			*pEnd++ = L'\r';
+			*pEnd++ = L'\n';
 		}
+		lstrcpy(pEnd, pPath);
+		pEnd += lstrlen(pPath);
 	}
 
 	return pText;
 }
 
-int RemoteLoadLibrary(LPWSTR pDllPath, HANDLE hTargetProcess) {
-	// Allocate memory for DLL path
-	int dllPathLen = (wcslen(pDllPath) + 1) * sizeof(WCHAR);
-	LPVOID pRemoteDllPath = VirtualAllocEx(
-		hTargetProcess,
-		NULL,
-		dllPathLen,
-		MEM_RESERVE | MEM_COMMIT,
-		PAGE_READWRITE
-	);
+BOOL LoaderIsListSaved(const VF_DLL_LIST* pList) {
+	WCHAR cachePath[MAX_PATH];
+	LPWSTR pSavedText = PathCombine(cachePath, pList->directory, L"dlls.txt.cache") ? ReadTextFile(cachePath) : NULL;
+	LPWSTR pText = LoaderListText(pList, TRUE);
 
-	// Copy the DLL path to the target process
-	BOOL success = WriteProcessMemory(hTargetProcess, pRemoteDllPath, pDllPath, dllPathLen, NULL);
-	AssertMessageBoxF(success, L"Failed to write process memory (pDllPath)");
+	BOOL isSaved = pSavedText && pText && StrCmpI(pSavedText, pText) == 0;
 
-	// Create a new thread in the target process that will load the DLL
-	HANDLE hThread =
-		CreateRemoteThread(hTargetProcess, NULL, 0, (LPTHREAD_START_ROUTINE)&LoadLibraryW, pRemoteDllPath, 0, NULL);
-	AssertMessageBoxF(hThread, L"Failed to create remote thread");
+	LocalFree(pText);
+	LocalFree(pSavedText);
+	return isSaved;
+}
 
-	// Wait for the created thread to terminate
-	WaitForSingleObject(hThread, 10000);
+void LoaderSaveList(const VF_DLL_LIST* pList) {
+	WCHAR cachePath[MAX_PATH];
+	if(!PathCombine(cachePath, pList->directory, L"dlls.txt.cache")) {
+		return;
+	}
 
-	DWORD threadResult = 0;
-	// Retrieve the termination status of the thread
-	GetExitCodeThread(hThread, &threadResult);
+	if(pList->count == 0) {
+		DeleteFile(cachePath);
+		return;
+	}
 
-	// Close the thread handle
-	CloseHandle(hThread);
-
-	// Assert that the thread terminated successfully and the DLL was loaded
-	AssertMessageBoxF(threadResult && threadResult != STILL_ACTIVE,
-		L"DLL entry point returned an error (%ld).\r\n\r\n"
-		L"Make sure you have a compatible game client (1.6.1-1.12.1).",
-		threadResult
-	);
-
-	// Clean up DLL path in target process
-	AssertMessageBoxF(VirtualFreeEx(hTargetProcess, pRemoteDllPath, 0, MEM_RELEASE),
-		L"Failed to clean up process memory (pDllPath)");
-
-	return 0;
+	LPWSTR pText = LoaderListText(pList, TRUE);
+	if(pText) {
+		WriteTextFile(cachePath, pText);
+		LocalFree(pText);
+	}
 }

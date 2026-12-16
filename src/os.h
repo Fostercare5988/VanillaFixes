@@ -2,14 +2,20 @@
 
 #include <windows.h>
 
-// Utility function to get the last error message
-LPWSTR GetLastErrorMessage();
+// Format and show a MessageBox, returning the button that was clicked
+int MessageBoxF(UINT type, LPCWSTR pFormat, ...);
 
-// Set process DPI awareness using SetProcessDpiAwarenessContext (if available) or SetProcessDPIAware
-void EnableDPIAwareness();
+// Format a message for debuggers and tools such as DebugView
+void DebugOutputF(LPCWSTR pFormat, ...);
 
-// Use NtSetTimerResolution (if available) or timeBeginPeriod to increase process timer resolution
-BOOL IncreaseTimerResolution(ULONG maxRequestedResolution);
+// Check if a path exists and is not a directory
+BOOL IsFile(LPCWSTR pPath);
 
-// Set power throttling states using SetProcessInformation
-BOOL SetPowerThrottlingState(ULONG feature, BOOL enable);
+// Prevent Windows from scaling the window of this process
+void EnableDPIAwareness(void);
+
+// Increase the timer resolution of this process to 0.5 ms (or the highest resolution supported by the system)
+void IncreaseTimerResolution(void);
+
+// Prevent Windows from slowing down this process or lowering its timer resolution in the background
+void DisablePowerThrottling(void);

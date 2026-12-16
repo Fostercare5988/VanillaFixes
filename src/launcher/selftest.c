@@ -1,128 +1,75 @@
 #include <windows.h>
-#include <shlwapi.h>
 #include <d3d9.h>
+#include <shlwapi.h>
 
+#include "os.h"
 #include "selftest.h"
-#include "macros.h"
 
-static BOOL IsUsingBundledDXVK(LPCWSTR pModulePath) {
-	LPWSTR pD3D9Path = malloc(MAX_PATH * sizeof(WCHAR));
-	PathCombine(pD3D9Path, pModulePath, L"d3d9.dll");
-	BOOL result = GetFileAttributes(pD3D9Path) != INVALID_FILE_ATTRIBUTES;
-	free(pD3D9Path);
-	return result;
-}
-
-VF_SELFTEST_RESULT RunSelfTest(LPCWSTR pModulePath) {
-	// Check if self-test should run before spawning a new process
-	if(!IsUsingBundledDXVK(pModulePath)) {
-		return VF_SELFTEST_FAIL_REASON_SYSTEM_D3D9;
+DWORD RunSelfTest(LPCWSTR pLauncherPath, LPCWSTR pGameDirectory) {
+	// There is nothing to test if the version of Direct3D included with Windows is used
+	WCHAR path[MAX_PATH];
+	if(!PathCombine(path, pGameDirectory, L"d3d9.dll") || !IsFile(path)) {
+		return VF_SELFTEST_SUCCESS;
 	}
 
-	LPWSTR pVfExePath = malloc(MAX_PATH * sizeof(WCHAR));
-	PathCombine(pVfExePath, pModulePath, L"VanillaFixes.exe");
-	PathQuoteSpaces(pVfExePath);
-
+	WCHAR cmdLine[] = L"VanillaFixes.exe " VF_SELFTEST_ARG;
 	STARTUPINFO startupInfo = {0};
-	PROCESS_INFORMATION processInfo = {0};
-	DWORD flags = CREATE_UNICODE_ENVIRONMENT;
+	startupInfo.cb = sizeof(startupInfo);
+	PROCESS_INFORMATION processInfo;
 
-	// Prepare command line arguments for VanillaFixes
-	int nCmdLine = MAX_PATH + 1 + wcslen(VF_SELFTEST_ARG) + 1;
-	LPWSTR pCmdLine = malloc(nCmdLine * sizeof(WCHAR));
-	swprintf(pCmdLine, nCmdLine, "%ls " VF_SELFTEST_ARG, pVfExePath);
-
-	BOOL processCreated =
-		CreateProcess(NULL, pCmdLine, NULL, NULL, FALSE, flags, NULL, NULL, &startupInfo, &processInfo);
-	free(pCmdLine);
-
-	if(!processCreated) {
-		free(pVfExePath);
-		return VF_SELFTEST_FAIL_REASON_CREATEPROCESS;
+	// The new process will load d3d9.dll from the current directory
+	if(!CreateProcess(pLauncherPath, cmdLine, NULL, NULL, FALSE, 0, NULL, pGameDirectory, &startupInfo, &processInfo)) {
+		return VF_SELFTEST_SUCCESS;
 	}
 
-	// Wait for the created process
-	WaitForSingleObject(processInfo.hProcess, 10000);
-
-	DWORD processResult = 0;
-	// Retrieve the termination status of the process
-	GetExitCodeProcess(processInfo.hProcess, &processResult);
-
-	// If the self-test takes too long, terminate it
-	if(processResult == STILL_ACTIVE) {
-		TerminateProcess(processInfo.hProcess, VF_SELFTEST_FAIL_REASON_STILL_ACTIVE);
-		processResult = (DWORD)VF_SELFTEST_FAIL_REASON_STILL_ACTIVE;
+	// Ignore the result if the self-test takes too long, because this doesn't mean that DXVK isn't working
+	DWORD result = VF_SELFTEST_SUCCESS;
+	if(WaitForSingleObject(processInfo.hProcess, 10000) == WAIT_OBJECT_0) {
+		GetExitCodeProcess(processInfo.hProcess, &result);
+	}
+	else {
+		TerminateProcess(processInfo.hProcess, VF_SELFTEST_SUCCESS);
 	}
 
-	// Close process handles once they're no longer needed
-	CloseHandle(processInfo.hProcess);
 	CloseHandle(processInfo.hThread);
+	CloseHandle(processInfo.hProcess);
 
-	free(pVfExePath);
-
-	return (VF_SELFTEST_RESULT)processResult;
-}
-
-int WINAPI SelfTestMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine, int nCmdShow) {
-	LPWSTR pWowDirectory = malloc(MAX_PATH * sizeof(WCHAR));
-	GetModuleFileName(NULL, pWowDirectory, MAX_PATH);
-	// Check if the buffer was large enough
-	AssertMessageBoxF(GetLastError() != ERROR_INSUFFICIENT_BUFFER, L"GetLastError() == ERROR_INSUFFICIENT_BUFFER");
-	// Remove the file name from the directory path
-	PathRemoveFileSpec(pWowDirectory);
-
-	VF_SELFTEST_RESULT result = TestDXVK(pWowDirectory);
-	DebugOutputF(L"Self-test result: %ls", TestResultToStr(result));
+	DebugOutputF(L"Self-test result: 0x%lX", result);
 	return result;
 }
 
 typedef LPDIRECT3D9 (WINAPI *PDIRECT3D_CREATE_9)(UINT);
 
-VF_SELFTEST_RESULT TestDXVK(LPCWSTR pModulePath) {
-	LPWSTR pD3D9Path = malloc(MAX_PATH * sizeof(WCHAR));
-	PathCombine(pD3D9Path, pModulePath, L"d3d9.dll");
+static VF_SELFTEST_RESULT TestD3D9(void) {
+	WCHAR path[MAX_PATH];
+	GetFullPathName(L"d3d9.dll", MAX_PATH, path, NULL);
 
-	HMODULE hD3D9 = LoadLibrary(pD3D9Path);
-	// d3d9.dll exists but cannot be loaded, probably because of missing vulkan-1.dll
+	// d3d9.dll exists but can't be loaded, probably because of missing vulkan-1.dll
+	HMODULE hD3D9 = LoadLibrary(path);
 	if(!hD3D9) {
-		return VF_SELFTEST_FAIL_REASON_D3D9_NOT_LOADED;
+		return VF_SELFTEST_D3D9_NOT_LOADED;
 	}
 
-	PDIRECT3D_CREATE_9 pDirect3DCreate9 =
-		(PDIRECT3D_CREATE_9)GetProcAddress(hD3D9, "Direct3DCreate9");
+	PDIRECT3D_CREATE_9 pDirect3DCreate9 = (PDIRECT3D_CREATE_9)GetProcAddress(hD3D9, "Direct3DCreate9");
 	if(!pDirect3DCreate9) {
-		return VF_SELFTEST_FAIL_REASON_D3DCREATE9_NOT_FOUND;
+		return VF_SELFTEST_D3DCREATE9_NOT_FOUND;
 	}
 
-	LPDIRECT3D9 pD3D9 = pDirect3DCreate9(D3D_SDK_VERSION);
 	// Direct3D init failed, probably because of missing Vulkan 1.3
+	LPDIRECT3D9 pD3D9 = pDirect3DCreate9(D3D_SDK_VERSION);
 	if(!pD3D9) {
-		return VF_SELFTEST_FAIL_REASON_D3DCREATE9_FAILED;
+		return VF_SELFTEST_D3DCREATE9_FAILED;
 	}
-
-	UINT adapters = IDirect3D9_GetAdapterCount(pD3D9);
-
-	IDirect3D9_Release(pD3D9);
-	FreeLibrary(hD3D9);
 
 	// DXVK is functional if one or more adapters were found
-	return adapters > 0 ? VF_SELFTEST_SUCCESS : VF_SELFTEST_FAIL_REASON_NO_ADAPTERS;
+	return IDirect3D9_GetAdapterCount(pD3D9) > 0 ? VF_SELFTEST_SUCCESS : VF_SELFTEST_NO_ADAPTERS;
 }
 
-LPCWSTR TestResultToStr(VF_SELFTEST_RESULT result) {
-	switch(result) {
-		case VF_SELFTEST_SUCCESS: return L"Success";
+void SelfTestMain(void) {
+	// Exit immediately after a crash instead of showing an error dialog
+	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 
-		case VF_SELFTEST_FAIL_REASON_CREATEPROCESS: return L"Could not create process";
-		case VF_SELFTEST_FAIL_REASON_STILL_ACTIVE: return L"Process still active";
-
-		case VF_SELFTEST_FAIL_REASON_SYSTEM_D3D9: return L"System D3D9 is in use";
-		case VF_SELFTEST_FAIL_REASON_D3D9_NOT_LOADED: return L"d3d9.dll could not be loaded";
-		case VF_SELFTEST_FAIL_REASON_D3DCREATE9_NOT_FOUND: return L"Direct3DCreate9 was not found in d3d9.dll";
-		case VF_SELFTEST_FAIL_REASON_D3DCREATE9_FAILED: return L"Direct3DCreate9 failed";
-		case VF_SELFTEST_FAIL_REASON_NO_ADAPTERS: return L"No adapters";
-	}
-
-	// If we have an unknown result, the process was terminated by an external exception
-	return L"Exception caught";
+	// Don't bother to release anything. This would only take time, and a driver or overlay that crashes when it's unloaded
+	// says nothing about the game.
+	TerminateProcess(GetCurrentProcess(), TestD3D9());
 }

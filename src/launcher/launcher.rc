@@ -1,1 +1,14 @@
+#define VF_FILENAME    "VanillaFixes.exe"
+#define VF_NAME        "VanillaFixes"
+#define VF_DESCRIPTION "VanillaFixes Launcher"
+#define VF_FILETYPE    VFT_APP
+
+#include "version.rc"
+
 IDI_VANILLAFIXES ICON "vanillafixes.ico"
+
+// Enables DPI scaling and the modern style for message boxes.
+//
+// The manifest has no requestedExecutionLevel on purpose. Without it, Windows redirects dlls.txt.cache to a folder where the
+// user is allowed to create files if the game is installed in "Program Files". The game is treated the same way.
+1 24 "launcher.manifest"

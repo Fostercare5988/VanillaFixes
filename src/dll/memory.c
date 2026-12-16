@@ -1,165 +1,124 @@
 #include <windows.h>
-#include <psapi.h>
 
 #include "memory.h"
-#include "macros.h"
+#include "os.h"
 
 // Signatures contributed by Daribon
 // Example for 1.12.1:
-// TimeKeeperThreadProc at 0x0042b9c0
+// TimeKeeper at 0x0042b9c0
 // GetCPUFrequency at 0x0042c060
 // UseTSC at 0x00884c80
 // TimerTicksPerSecond at 0x008332c0
 // TimerToMilliseconds at 0x008332c8
 // TimerOffset at 0x00884c88
 
-static BYTE g_sigTimeKeeperThreadProc[] = { 0x8B, 0x0D, 0x00, 0x00, 0x00, 0x00, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x56, 0x8D, 0x64, 0x24 };
-static ULONG g_maskTimeKeeperThreadProc = 0b110000100001111;
+static const WORD g_sigTimeKeeper[] = {
+	0x8B, 0x0D, ANY, ANY, ANY, ANY, // mov ecx, [TimeManager]
+	0xE8, ANY, ANY, ANY, ANY,       // call
+	0x56,                           // push esi
+	0x8D, 0x64, 0x24                // lea esp, [esp]
+};
 
-static BYTE g_sigGetCPUFrequency[] = { 0xE8, 0x00, 0x00, 0x00, 0x00, 0x85, 0xC0, 0x74, 0x00, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x8B, 0x15, 0x00, 0x00, 0x00, 0x00, 0xC3 };
-static ULONG g_maskGetCPUFrequency = 0b100001110100001100001;
+static const WORD g_sigGetCPUFrequency[] = {
+	0xE8, ANY, ANY, ANY, ANY,       // call
+	0x85, 0xC0,                     // test eax, eax
+	0x74, ANY,                      // jz
+	0xA1, ANY, ANY, ANY, ANY,       // mov eax, [CPUFrequencyLow]
+	0x8B, 0x15, ANY, ANY, ANY, ANY, // mov edx, [CPUFrequencyHigh]
+	0xC3                            // ret
+};
 
-static BYTE g_sigUseTSC[] = { 0xA1, 0x00, 0x00, 0x00, 0x00, 0x85, 0xC0, 0x89, 0x45, 0x00, 0x75 };
-static ULONG g_maskUseTSC = 0b10000111101;
-static int g_xrefOffsetUseTSC = 1;
+static const WORD g_sigUseTSC[] = {
+	0xA1, ANY, ANY, ANY, ANY,       // mov eax, [UseTSC]
+	0x85, 0xC0,                     // test eax, eax
+	0x89, 0x45, ANY,                // mov [ebp-??], eax
+	0x75                            // jnz
+};
 
-static BYTE g_sigTimerTicksPerSecond[] = { 0x8B, 0x15, 0x00, 0x00, 0x00, 0x00, 0xC7, 0x45, 0x00, 0x00, 0x00, 0x00, 0x00, 0x89, 0x45, 0x00, 0x89, 0x75 };
-static ULONG g_maskTimerTicksPerSecond = 0b110000110000011011;
-static int g_xrefOffsetTimerTicksPerSecond = 2;
+static const WORD g_sigTimerTicksPerSecond[] = {
+	0x8B, 0x15, ANY, ANY, ANY, ANY,           // mov edx, [TimerTicksPerSecond]
+	0xC7, 0x45, ANY, ANY, ANY, ANY, ANY,      // mov [ebp-??], ????????
+	0x89, 0x45, ANY,                          // mov [ebp-??], eax
+	0x89, 0x75                                // mov [ebp-??], esi
+};
 
-static BYTE g_sigTimerToMilliseconds[] = { 0xDC, 0x0D, 0x00, 0x00, 0x00, 0x00, 0xDC, 0x05, 0x00, 0x00, 0x00, 0x00, 0xDD, 0x45 };
-static ULONG g_maskTimerToMilliseconds = 0b11000011000011;
-static int g_xrefOffsetTimerToMilliseconds = 2;
+static const WORD g_sigTimerToMilliseconds[] = {
+	0xDC, 0x0D, ANY, ANY, ANY, ANY, // fmul [TimerToMilliseconds]
+	0xDC, 0x05, ANY, ANY, ANY, ANY, // fadd [TimerOffset]
+	0xDD, 0x45                      // fld [ebp-??]
+};
 
-static BYTE g_sigTimerOffset[] = { 0xDC, 0x05, 0x00, 0x00, 0x00, 0x00, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x8B, 0xE5 };
-static ULONG g_maskTimerOffset = 0b1100001000011;
-static int g_xrefOffsetTimerOffset = 2;
+static const WORD g_sigTimerOffset[] = {
+	0xDC, 0x05, ANY, ANY, ANY, ANY, // fadd [TimerOffset]
+	0xE8, ANY, ANY, ANY, ANY,       // call
+	0x8B, 0xE5                      // mov esp, ebp
+};
 
-typedef struct {
-	ULONG startAddress;
-	ULONG endAddress;
+PBYTE FindSignature(PBYTE pStart, PBYTE pEnd, const WORD* pSignature, int length) {
+	for(PBYTE pCurrent = pStart; pEnd - pCurrent >= length; pCurrent++) {
+		int matching = 0;
+		while(matching < length && (pSignature[matching] == ANY || pSignature[matching] == pCurrent[matching])) {
+			matching++;
+		}
+		if(matching == length) {
+			return pCurrent;
+		}
+	}
 
-	PBYTE pPattern;
-	int patternLength;
-	ULONG mask;
-} VF_SIGNATURE, *PVF_SIGNATURE;
+	return NULL;
+}
 
-// Search for a signature in memory from startAddress to endAddress
-BOOL SignatureSearch(PVF_SIGNATURE pSignature, PVOID* pResult) {
-	PBYTE pStart = (PBYTE)pSignature->startAddress;
-	PBYTE pEnd = (PBYTE)(pSignature->endAddress - pSignature->patternLength);
+// Search for a signature in the code sections of the game executable
+static PBYTE FindInGame(const WORD* pSignature, int length) {
+	PBYTE pBase = (PBYTE)GetModuleHandle(NULL);
+	PIMAGE_NT_HEADERS pHeaders = (PIMAGE_NT_HEADERS)(pBase + ((PIMAGE_DOS_HEADER)pBase)->e_lfanew);
+	PIMAGE_SECTION_HEADER pSection = IMAGE_FIRST_SECTION(pHeaders);
 
-	for(PBYTE pCurrent = pStart; pCurrent != pEnd; pCurrent++) {
-		for(int offset = 0; offset < pSignature->patternLength; offset++) {
-			int marker = 1 << (pSignature->patternLength - offset - 1);
-
-			if(pSignature->mask & marker) {
-				if(pCurrent[offset] != pSignature->pPattern[offset]) {
-					break;
-				}
-			}
-
-			if(offset == pSignature->patternLength - 1) {
-				*pResult = pCurrent;
-				return TRUE;
+	for(int i = 0; i < pHeaders->FileHeader.NumberOfSections; i++, pSection++) {
+		if(pSection->Characteristics & IMAGE_SCN_MEM_EXECUTE) {
+			PBYTE pStart = pBase + pSection->VirtualAddress;
+			PBYTE pResult = FindSignature(pStart, pStart + pSection->Misc.VirtualSize, pSignature, length);
+			if(pResult) {
+				return pResult;
 			}
 		}
 	}
 
-	return FALSE;
+	return NULL;
 }
 
-PVOID ResolveXRef(PDWORD pXrefAddress, int offset) {
-	PDWORD pAdjustedXRef = (PDWORD)((PBYTE)pXrefAddress + offset);
-	return (PVOID)*pAdjustedXRef;
+// Read the address used by an instruction
+static PVOID ResolveXRef(PBYTE pCode, int offset) {
+	return *(PVOID*)(pCode + offset);
 }
 
-// Scan memory for addresses required by VanillaFixes
 BOOL ScanMemory(PVF_ADDRESSES pResult) {
-	// Get module information for the game executable
-	MODULEINFO gameExecutableInfo;
-	if(!GetModuleInformation(GetCurrentProcess(), GetModuleHandle(NULL), &gameExecutableInfo, sizeof(MODULEINFO))) {
+	PBYTE pTimeKeeper = FindInGame(g_sigTimeKeeper, ARRAYSIZE(g_sigTimeKeeper));
+	PBYTE pGetCPUFrequency = FindInGame(g_sigGetCPUFrequency, ARRAYSIZE(g_sigGetCPUFrequency));
+	PBYTE pUseTSC = FindInGame(g_sigUseTSC, ARRAYSIZE(g_sigUseTSC));
+	PBYTE pTimerTicksPerSecond = FindInGame(g_sigTimerTicksPerSecond, ARRAYSIZE(g_sigTimerTicksPerSecond));
+	PBYTE pTimerToMilliseconds = FindInGame(g_sigTimerToMilliseconds, ARRAYSIZE(g_sigTimerToMilliseconds));
+	PBYTE pTimerOffset = FindInGame(g_sigTimerOffset, ARRAYSIZE(g_sigTimerOffset));
+
+	DebugOutputF(L"TimeKeeper=%p GetCPUFrequency=%p", pTimeKeeper, pGetCPUFrequency);
+	DebugOutputF(L"Code using UseTSC=%p TimerTicksPerSecond=%p TimerToMilliseconds=%p TimerOffset=%p",
+		pUseTSC, pTimerTicksPerSecond, pTimerToMilliseconds, pTimerOffset);
+
+	if(!pTimeKeeper || !pGetCPUFrequency || !pUseTSC || !pTimerTicksPerSecond || !pTimerToMilliseconds || !pTimerOffset) {
 		return FALSE;
 	}
 
-	VF_SIGNATURE sig;
-	sig.startAddress = (ULONG)gameExecutableInfo.lpBaseOfDll;
-	sig.endAddress = sig.startAddress + gameExecutableInfo.SizeOfImage;
+	pResult->pTimeKeeper = pTimeKeeper;
+	pResult->ppTimeManager = ResolveXRef(pTimeKeeper, 2);
 
-	// Search for TimeKeeperThreadProc
-	sig.pPattern = g_sigTimeKeeperThreadProc;
-	sig.patternLength = sizeof(g_sigTimeKeeperThreadProc);
-	sig.mask = g_maskTimeKeeperThreadProc;
+	pResult->pGetCPUFrequency = pGetCPUFrequency;
+	pResult->pReturnCPUFrequency = pGetCPUFrequency + 9;
+	pResult->pCPUFrequencyLow = ResolveXRef(pGetCPUFrequency, 10);
+	pResult->pCPUFrequencyHigh = ResolveXRef(pGetCPUFrequency, 16);
 
-	if(!SignatureSearch(&sig, (PVOID*)&pResult->pTimeKeeperThreadProc)) {
-		DebugOutputF(L"Signature search failed: Could not find pTimeKeeperThreadProc");
-		return FALSE;
-	}
-
-	// Search for GetCPUFrequency
-	sig.pPattern = g_sigGetCPUFrequency;
-	sig.patternLength = sizeof(g_sigGetCPUFrequency);
-	sig.mask = g_maskGetCPUFrequency;
-
-	if(!SignatureSearch(&sig, (PVOID*)&pResult->pGetCPUFrequency)) {
-		DebugOutputF(L"Signature search failed: Could not find pGetCPUFrequency");
-		return FALSE;
-	}
-
-	// Search for UseTSC reference
-	PDWORD pUseTSCXRef;
-	sig.pPattern = g_sigUseTSC;
-	sig.patternLength = sizeof(g_sigUseTSC);
-	sig.mask = g_maskUseTSC;
-
-	if(!SignatureSearch(&sig, (PVOID*)&pUseTSCXRef)) {
-		DebugOutputF(L"Signature search failed: Could not find UseTSC reference");
-		return FALSE;
-	}
-
-	// Resolve UseTSC reference
-	pResult->pUseTSC = ResolveXRef(pUseTSCXRef, g_xrefOffsetUseTSC);
-
-	// Search for TimerTicksPerSecond reference
-	PDWORD pTimerTicksPerSecondXRef;
-	sig.pPattern = g_sigTimerTicksPerSecond;
-	sig.patternLength = sizeof(g_sigTimerTicksPerSecond);
-	sig.mask = g_maskTimerTicksPerSecond;
-
-	if(!SignatureSearch(&sig, (PVOID*)&pTimerTicksPerSecondXRef)) {
-		DebugOutputF(L"Signature search failed: Could not find TimerTicksPerSecond reference");
-		return FALSE;
-	}
-
-	// Resolve TimerTicksPerSecond reference
-	pResult->pTimerTicksPerSecond = ResolveXRef(pTimerTicksPerSecondXRef, g_xrefOffsetTimerTicksPerSecond);
-
-	// Search for TimerToMilliseconds reference
-	PDWORD pTimerToMillisecondsXRef;
-	sig.pPattern = g_sigTimerToMilliseconds;
-	sig.patternLength = sizeof(g_sigTimerToMilliseconds);
-	sig.mask = g_maskTimerToMilliseconds;
-
-	if(!SignatureSearch(&sig, (PVOID*)&pTimerToMillisecondsXRef)) {
-		DebugOutputF(L"Signature search failed: Could not find TimerToMilliseconds reference");
-		return FALSE;
-	}
-
-	// Resolve TimerToMilliseconds reference
-	pResult->pTimerToMilliseconds = ResolveXRef(pTimerToMillisecondsXRef, g_xrefOffsetTimerToMilliseconds);
-
-	// Search for TimerOffset reference
-	PDWORD pTimerOffsetXRef;
-	sig.pPattern = g_sigTimerOffset;
-	sig.patternLength = sizeof(g_sigTimerOffset);
-	sig.mask = g_maskTimerOffset;
-
-	if(!SignatureSearch(&sig, (PVOID*)&pTimerOffsetXRef)) {
-		DebugOutputF(L"Signature search failed: Could not find TimerOffset reference");
-		return FALSE;
-	}
-
-	// Resolve TimerOffset reference
-	pResult->pTimerOffset = ResolveXRef(pTimerOffsetXRef, g_xrefOffsetTimerOffset);
+	pResult->pUseTSC = ResolveXRef(pUseTSC, 1);
+	pResult->pTimerTicksPerSecond = ResolveXRef(pTimerTicksPerSecond, 2);
+	pResult->pTimerToMilliseconds = ResolveXRef(pTimerToMilliseconds, 2);
+	pResult->pTimerOffset = ResolveXRef(pTimerOffset, 2);
 	return TRUE;
 }
