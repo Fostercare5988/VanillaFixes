@@ -24,7 +24,10 @@ Delete VanillaFixes.exe and VfPatcher.dll, and start the game with WoW.exe.
 HELP
 
 Windows shows a blue warning?
-Click "More info", then "Run anyway".
+Windows warns about new programs that few people have downloaded yet.
+Here you can read what VanillaFixes does and how to check it:
+https://github.com/Fostercare5988/VanillaFixes#is-it-safe
+If you trust it, click "More info", then "Run anyway".
 
 For everything else (mods, messages, questions):
 https://github.com/Fostercare5988/VanillaFixes

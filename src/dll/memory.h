@@ -18,8 +18,9 @@ typedef struct {
 	PDWORD pCPUFrequencyLow;
 	PDWORD pCPUFrequencyHigh;
 
-	// Conditional jump that leaves the loop in CheckProcessors if there are no (more) processors, NULL if it wasn't found
-	PBYTE pProcessorLoop;
+	// The two calls to Sleep(10) in CheckProcessors, NULL if they weren't found
+	PBYTE pSleepBeforeCheck;
+	PBYTE pSleepDuringCheck;
 
 	// 0 => OsGetAsyncTime uses GetTickCount
 	// 1 => OsGetAsyncTime uses RDTSC

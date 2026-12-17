@@ -14,19 +14,21 @@ LONGLONG g_timerTicksPerSecond = 1000000000;
 double g_timerToMilliseconds = 1.0;
 double g_timerOffset = 0.0;
 LONGLONG g_cpuFrequency;
-int g_processorCount = 1;
-BYTE g_apicIds[1];
-char g_threadName[] = "";
 
-// Set if original code was executed, which means that it wasn't replaced or skipped
+// Results of CheckProcessors, and the longest time it has requested from Sleep
+#define PROCESSOR_COUNT 4
+volatile BYTE g_apicIds[PROCESSOR_COUNT];
+DWORD g_longestSleep;
+
+// Set if one of the original functions was called, which means that it wasn't replaced
 volatile BOOL g_originalTimeKeeperCalled;
 volatile BOOL g_originalFrequencyCalled;
-volatile BOOL g_originalProcessorLoopCalled;
 
 DWORD WINAPI TimeKeeper(LPVOID lpParameter);
 LONGLONG GetCPUFrequency(void);
 void CheckProcessors(void);
-extern BYTE ProcessorLoop[];
+extern BYTE SleepBeforeCheck[];
+extern BYTE SleepDuringCheck[];
 DWORD OsGetAsyncTimeMs(void);
 
 // Contains the instructions that are matched by the signatures in memory.c
@@ -55,33 +57,41 @@ __asm__(
 	"	ret\n"
 
 	".globl _CheckProcessors\n"
-	".globl _ProcessorLoop\n"
+	".globl _SleepBeforeCheck\n"
+	".globl _SleepDuringCheck\n"
 	"_CheckProcessors:\n"
-	"	pushl %ebp\n"
-	"	movl %esp, %ebp\n"
-	"	subl $12, %esp\n"
 	"	pushl %ebx\n"
 	"	pushl %esi\n"
+	"	pushl %edi\n"
+	"	movl $_SleepAndRecord@4, %ebx\n"
 	"	xorl %esi, %esi\n"
-	"	cmpl %esi, _g_processorCount\n"
-	"_ProcessorLoop:\n"
-	"	jle 1f\n"
+	"1:	movb $0xff, _g_apicIds(%esi)\n"
+	"	pushl %esi\n"
+	"	call _CreateProcessorThread@4\n"
+	"	movl %eax, %edi\n"
+	"_SleepBeforeCheck:\n"
+	"	pushl $10\n"
+	"	call *%ebx\n"
 #ifdef OLD_CLIENT
 	"	nop\n" // The signature doesn't match
 #endif
-	"	movl __imp__Sleep@4, %ebx\n"
-	"	pushl $_g_threadName\n"
-	"	pushl $0\n"
-	"	leal -12(%ebp), %eax\n"
-	"	pushl %eax\n"
-	"	pushl %esi\n"
-	"	pushl $_TimeKeeper@4\n" // Any function will do
-	"	movb $0xff, _g_apicIds(%esi)\n"
-	"	call _OriginalProcessorLoop\n"
-	"1:	leal -20(%ebp), %esp\n"
+	"	pushl %edi\n"
+	"	call *__imp__ResumeThread@4\n"
+	"	cmpb $0xff, _g_apicIds(%esi)\n"
+	"	jne 3f\n"
+	"_SleepDuringCheck:\n"
+	"2:	pushl $10\n"
+	"	call *%ebx\n"
+	"	cmpb $0xff, _g_apicIds(%esi)\n"
+	"	je 2b\n"
+	"3:	pushl %edi\n"
+	"	call *__imp__CloseHandle@4\n"
+	"	incl %esi\n"
+	"	cmpl $4, %esi\n" // PROCESSOR_COUNT
+	"	jl 1b\n"
+	"	popl %edi\n"
 	"	popl %esi\n"
 	"	popl %ebx\n"
-	"	leave\n"
 	"	ret\n"
 
 	".globl _OsGetAsyncTimeMs\n"
@@ -135,8 +145,20 @@ __attribute__((used)) DWORD OriginalQueryFrequency(void) {
 	return 0;
 }
 
-__attribute__((used)) void OriginalProcessorLoop(void) {
-	g_originalProcessorLoopCalled = TRUE;
+static DWORD WINAPI ProcessorThread(LPVOID pIndex) {
+	// Not finished immediately, so that the game has to wait
+	Sleep(2);
+	g_apicIds[(INT_PTR)pIndex] = (BYTE)(INT_PTR)pIndex;
+	return 0;
+}
+
+__attribute__((used)) HANDLE WINAPI CreateProcessorThread(int index) {
+	return CreateThread(NULL, 0, ProcessorThread, (LPVOID)(INT_PTR)index, CREATE_SUSPENDED, NULL);
+}
+
+__attribute__((used)) VOID WINAPI SleepAndRecord(DWORD milliseconds) {
+	g_longestSleep = max(g_longestSleep, milliseconds);
+	Sleep(milliseconds);
 }
 
 __attribute__((used)) LONGLONG OsGetAsyncTime(void) {
@@ -238,8 +260,8 @@ static BOOL IsGetCPUFrequencyRestored(void) {
 	return pCode[0] == 0xE8 && pCode + 5 + *(LONG*)(pCode + 1) == (PBYTE)OriginalQueryFrequency;
 }
 
-static BOOL IsProcessorLoopRestored(void) {
-	return ProcessorLoop[0] == 0x7E;
+static BOOL IsCheckProcessorsRestored(void) {
+	return SleepBeforeCheck[0] == 0x6A && SleepBeforeCheck[1] == 10 && SleepDuringCheck[0] == 0x6A && SleepDuringCheck[1] == 10;
 }
 
 static VOID CALLBACK ResumeTimeKeeper(PVOID pThread, BOOLEAN timerFired) {
@@ -269,14 +291,19 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pArgs, i
 	CHECK(!GetModuleHandle(L"VfPatcher.dll"));
 	CHECK(IsTimeKeeperRestored());
 	CHECK(IsGetCPUFrequencyRestored());
-	CHECK(IsProcessorLoopRestored());
+	CHECK(IsCheckProcessorsRestored());
 	CHECK(WaitForSingleObject(hTimeKeeper, 0) == WAIT_OBJECT_0);
 	CHECK(!g_originalTimeKeeperCalled);
 	CHECK(!g_originalFrequencyCalled);
+
+	// CheckProcessors must do everything it normally does. Only the waiting time is different, if the signature was found.
+	for(int i = 0; i < PROCESSOR_COUNT; i++) {
+		CHECK(g_apicIds[i] == i);
+	}
 #ifdef OLD_CLIENT
-	CHECK(g_originalProcessorLoopCalled);
+	CHECK(g_longestSleep == 10);
 #else
-	CHECK(!g_originalProcessorLoopCalled);
+	CHECK(g_longestSleep == 1);
 #endif
 	CHECK((int)(OsGetAsyncTimeMs() - timeBefore) >= 0);
 	CheckMod();

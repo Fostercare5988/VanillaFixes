@@ -10,8 +10,7 @@
 // VfPatcher.dll is loaded before any game code has been executed and removes itself before the login screen appears:
 //
 // 1. DllMain searches for the game's timer functions and replaces TimeKeeper and GetCPUFrequency.
-// 2. The game calls CheckProcessors, which would wait about 20 ms for every logical processor. Nothing uses the result, so
-//    the loop in this function is skipped.
+// 2. The game calls CheckProcessors, which waits about 20 ms for every logical processor. We only make the waits shorter.
 // 3. The game creates a thread for TimeKeeper. The original function would stay active in the background and adjust the
 //    timer during gameplay. Our replacement returns immediately.
 // 4. The game calls GetCPUFrequency on the main thread. Our replacement configures the timer, initializes other mods,
@@ -44,11 +43,10 @@ static volatile HANDLE g_hTimeKeeperThread;
 typedef struct {
 	PBYTE pTarget;
 	BYTE originalCode[JMP_SIZE];
-} VF_PATCH, *PVF_PATCH;
+} VF_PATCH;
 
-static VF_PATCH g_timeKeeperPatch;
-static VF_PATCH g_getCPUFrequencyPatch;
-static VF_PATCH g_processorLoopPatch;
+static VF_PATCH g_patches[4];
+static int g_patchCount;
 
 static BOOL WriteCode(PBYTE pTarget, const BYTE* pCode) {
 	DWORD oldProtect;
@@ -64,43 +62,37 @@ static BOOL WriteCode(PBYTE pTarget, const BYTE* pCode) {
 }
 
 // Change the code of the game until RemovePatches is called. No other thread can be executing it.
-static BOOL InstallPatch(PVF_PATCH pPatch, PBYTE pTarget, const BYTE* pCode) {
-	CopyMemory(pPatch->originalCode, pTarget, JMP_SIZE);
+static BOOL InstallPatch(PBYTE pTarget, const BYTE* pCode) {
+	CopyMemory(g_patches[g_patchCount].originalCode, pTarget, JMP_SIZE);
 	if(!WriteCode(pTarget, pCode)) {
 		return FALSE;
 	}
 
-	pPatch->pTarget = pTarget;
+	g_patches[g_patchCount++].pTarget = pTarget;
 	return TRUE;
 }
 
-// Redirect a function. The original can't be called until RemovePatches is called.
-static BOOL InstallHook(PVF_PATCH pPatch, PBYTE pTarget, PVOID pReplacement) {
-	BYTE jmp[JMP_SIZE] = { 0xE9 };
-	LONG distance = (LONG)((PBYTE)pReplacement - (pTarget + JMP_SIZE));
-	CopyMemory(&jmp[1], &distance, sizeof(distance));
-	return InstallPatch(pPatch, pTarget, jmp);
-}
-
-// Change a conditional jump (Jcc with a distance of 1 byte) so that it's always taken
-static BOOL InstallUnconditionalJump(PVF_PATCH pPatch, PBYTE pTarget) {
-	BYTE code[JMP_SIZE];
-	CopyMemory(code, pTarget, JMP_SIZE);
-	code[0] = 0xEB;
-	return InstallPatch(pPatch, pTarget, code);
-}
-
-static void RemovePatch(PVF_PATCH pPatch) {
-	if(pPatch->pTarget) {
-		WriteCode(pPatch->pTarget, pPatch->originalCode);
-		pPatch->pTarget = NULL;
+static void RemovePatches(void) {
+	while(g_patchCount > 0) {
+		g_patchCount--;
+		WriteCode(g_patches[g_patchCount].pTarget, g_patches[g_patchCount].originalCode);
 	}
 }
 
-static void RemovePatches(void) {
-	RemovePatch(&g_timeKeeperPatch);
-	RemovePatch(&g_getCPUFrequencyPatch);
-	RemovePatch(&g_processorLoopPatch);
+// Redirect a function. The original can't be called until RemovePatches is called.
+static BOOL InstallHook(PBYTE pTarget, PVOID pReplacement) {
+	BYTE jmp[JMP_SIZE] = { 0xE9 };
+	LONG distance = (LONG)((PBYTE)pReplacement - (pTarget + JMP_SIZE));
+	CopyMemory(&jmp[1], &distance, sizeof(distance));
+	return InstallPatch(pTarget, jmp);
+}
+
+// Change how long a call to Sleep takes. The argument is the second byte of PUSH.
+static BOOL ChangeSleep(PBYTE pTarget, BYTE milliseconds) {
+	BYTE code[JMP_SIZE];
+	CopyMemory(code, pTarget, JMP_SIZE);
+	code[1] = milliseconds;
+	return InstallPatch(pTarget, code);
 }
 
 // Replaces OsTimeManager::TimeKeeper
@@ -231,14 +223,15 @@ static BOOL Attach(void) {
 	IncreaseTimerResolution();
 	DisablePowerThrottling();
 
-	// CheckProcessors creates a thread on every logical processor to find out which of them share a core, and calls Sleep(10)
-	// twice each time. Leave the loop before it has started, as if there were no processors.
-	if(g_addresses.pProcessorLoop) {
-		InstallUnconditionalJump(&g_processorLoopPatch, g_addresses.pProcessorLoop);
+	// CheckProcessors creates a thread on every logical processor to find out which of them share a core. The game calls
+	// Sleep(10) before it starts the thread, and again until the thread is finished. This is much longer than necessary.
+	if(g_addresses.pSleepBeforeCheck) {
+		ChangeSleep(g_addresses.pSleepBeforeCheck, 0);
+		ChangeSleep(g_addresses.pSleepDuringCheck, 1);
 	}
 
-	return InstallHook(&g_timeKeeperPatch, g_addresses.pTimeKeeper, &VfTimeKeeper) &&
-		InstallHook(&g_getCPUFrequencyPatch, g_addresses.pGetCPUFrequency, &VfGetCPUFrequency);
+	return InstallHook(g_addresses.pTimeKeeper, &VfTimeKeeper) &&
+		InstallHook(g_addresses.pGetCPUFrequency, &VfGetCPUFrequency);
 }
 
 BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD reason, LPVOID pReserved) {

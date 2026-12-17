@@ -21,15 +21,26 @@ This is a new version of [Hannes Mann's VanillaFixes](https://github.com/hannesm
 That's all. There is nothing to set up.
 
 - **Can't find your World of Warcraft folder?** Right-click the icon you normally start the game with and choose **Open file location**.
-- **Do you get a warning?** Browsers and Windows warn about new programs that few people have downloaded yet. In your browser, choose **Keep**. If Windows shows a blue window, click **More info** and then **Run anyway**.
+- **Does your browser or Windows warn you?** They warn about new programs that few people have downloaded yet. [Is it safe?](#is-it-safe) tells you what VanillaFixes does and how to check it. If you trust it, choose **Keep** in your browser. If Windows shows a blue window, click **More info** and then **Run anyway**.
 - **Want an icon on your desktop?** Right-click `VanillaFixes.exe` and choose **Show more options**, **Send to**, **Desktop (create shortcut)**.
 - **Want to remove it?** Delete `VanillaFixes.exe` and `VfPatcher.dll`, and start the game with `WoW.exe` again. VanillaFixes doesn't change any of the game's own files.
+
+## Is it safe?
+
+It's good to ask, because this version is new. You don't have to take our word for it:
+
+- **What it does:** it starts the game, gives it a precise clock, starts your mods, and removes itself from memory before you see the login screen.
+- **What it doesn't do:** it doesn't connect to the internet, and it doesn't change any settings of Windows or any of the game's own files.
+- **Who makes it:** Hannes Mann made the original. This version is by Fostercare5988, who also makes [addons for WoW 1.12.1](https://github.com/Fostercare5988/Fostercare-Addons).
+- **How to check it:** [all of the code](src) is on this page, and it's short enough to read completely. Programmers can also [check that the download was made from it](docs/TECHNICAL.md#checking-the-download). If you don't know programming, ask someone you trust who does.
+
+Only download VanillaFixes from this page.
 
 ## What is new compared with the original?
 
 | | Original (1.5.3) | This version (2.1) |
 |---|---|---|
-| **Opening the game** | On our test PC, the window appears after 1.3 seconds | It appears after 0.3 seconds. VanillaFixes measures your PC's speed while the game loads, and skips a slow check that the game doesn't need |
+| **Opening the game** | On our test PC, the window appears after 1.3 seconds | It appears after 0.4 seconds. VanillaFixes takes out unnecessary waiting, and everything the game does itself stays the same |
 | **Game minimized or behind another window** (Windows 11) | Can run less evenly | Keeps running evenly |
 | **Together with other mods** | Some mods can disturb the fix by accident | The fix stays on |
 | **Two screens with different scaling** | Some mods make the picture blurry | Stays sharp |
@@ -123,7 +134,7 @@ This usually comes from DXVK, not from VanillaFixes. Move `d3d9.dll` out of your
 
 VanillaFixes starts the game and adds its fix to it while it loads. Some antivirus programs don't like that, because harmful programs can do it too. The original VanillaFixes has the same problem.
 
-Only download VanillaFixes from this page. If your antivirus has removed a file, tell it to allow VanillaFixes and copy the files to your World of Warcraft folder again. Everything VanillaFixes does can be read on this page by anyone who knows programming.
+[Is it safe?](#is-it-safe) tells you what VanillaFixes does and how to check it. If you trust it, tell your antivirus to allow VanillaFixes, and copy the files to your World of Warcraft folder again.
 
 </details>
 
@@ -183,4 +194,4 @@ Do you want DXVK to work? Update the driver of your graphics card first. If you 
 
 **For programmers and the curious:** [how it works, what changed in detail and how to build it](docs/TECHNICAL.md)
 
-VanillaFixes was made by [Hannes Mann](https://github.com/hannesmann), with help from Nolin7777, Daribon and veechs. This version is by [Fostercare5988](https://github.com/Fostercare5988). The idea for the latest boost to the start of the game comes from [brues-code](https://github.com/brues-code/vanillafixes). It is free and open source ([MIT license](LICENSE)).
+VanillaFixes was made by [Hannes Mann](https://github.com/hannesmann), with help from Nolin7777, Daribon and veechs. This version is by [Fostercare5988](https://github.com/Fostercare5988). The idea behind the latest boost to the start of the game comes from [brues-code](https://github.com/brues-code/vanillafixes). It is free and open source ([MIT license](LICENSE)).

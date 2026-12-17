@@ -7,7 +7,7 @@ This page is for programmers. Players will find everything they need in the [gui
 - [What changed since 1.5.3](#what-changed-since-153)
 - [Reference](#reference): command line, `dlls.txt`, other launchers, debug output
 - [Anti-cheat](#anti-cheat)
-- [Building](#building) and [tests](#tests)
+- [Building](#building), [checking the download](#checking-the-download) and [tests](#tests)
 - [Measurements, and what has not been tested](#measurements-and-what-has-not-been-tested)
 - [Making a release](#making-a-release)
 
@@ -36,7 +36,7 @@ Processors made since about 2007 have an invariant timestamp counter, which runs
 
 ### DLL (`VfPatcher.dll`)
 
-1. `DllMain` searches the code of the game for seven signatures to find the addresses of three functions and four variables. It takes a first sample of the timestamp counter and the performance counter, enables DPI awareness, requests a timer resolution of 0.5 ms, turns off power throttling, and writes a 5 byte `JMP` to the start of `OsTimeManager::TimeKeeper` and `GetCPUFrequency`. It also changes the first conditional jump in `CheckProcessors`, so that [a loop](#startup) is skipped. This signature is optional.
+1. `DllMain` searches the code of the game for seven signatures to find the addresses of three functions and four variables. It takes a first sample of the timestamp counter and the performance counter, enables DPI awareness, requests a timer resolution of 0.5 ms, turns off power throttling, and writes a 5 byte `JMP` to the start of `OsTimeManager::TimeKeeper` and `GetCPUFrequency`. It also [shortens two calls to `Sleep`](#startup) in `CheckProcessors`. This signature is optional.
 2. The game starts a thread for `TimeKeeper`. The original function would stay active and adjust the timer during gameplay. The replacement returns immediately.
 3. The game calls `GetCPUFrequency` on the main thread. The replacement:
    - waits for the `TimeKeeper` thread to exit;
@@ -57,10 +57,10 @@ This version is based on commit [`a4c42e6`](https://github.com/hannesmann/vanill
 #### Startup
 
 - **No fixed waiting time.** 1.5.3 measured the frequency between two samples with `Sleep(500)` in between. 2.1 uses the time that passes anyway while the game is loading.
-- **No processor check.** If the processor has more than one core, the game wants to know which logical processors share a core (`CheckProcessors`, 0x004299b0). For every one of them it creates a suspended thread, calls `Sleep(10)`, resumes the thread, and calls `Sleep(10)` again until the thread has stored its APIC ID. This takes at least 20 ms per logical processor, or 31 ms with the default timer resolution of Windows. The IDs are never used: they can only be read with a function that nothing calls (0x00429850). 2.1 changes the `JLE` at the start of the loop (0x004299cc) to a `JMP`, so the function returns immediately.
+- **Shorter waits in the processor check.** If the processor has more than one core, the game wants to know which logical processors share a core (`CheckProcessors`, 0x004299b0). For every one of them it creates a suspended thread, calls `Sleep(10)`, resumes the thread, and calls `Sleep(10)` again until the thread has stored its APIC ID. This takes at least 20 ms per logical processor, or 31 ms with the default timer resolution of Windows. 2.1.1 changes the arguments of both calls (0x00429a03 and 0x00429a17) to 0 and 1, so it takes between 1 and 2 ms. The check is still complete, and the IDs are the same as with the original. (2.1.0 skipped the check, because the game never reads the IDs.)
 
-  The idea comes from [brues-code's version](https://github.com/brues-code/vanillafixes), which makes both waits shorter.
-- **Higher timer resolution from the beginning.** This helps if the signature of the loop isn't found, because `Sleep(10)` takes 10 ms instead of 15.6 ms. 1.5.3 only increased the resolution after the loop had finished.
+  The idea comes from [brues-code's version](https://github.com/brues-code/vanillafixes).
+- **Higher timer resolution from the beginning.** With the default resolution of Windows, even `Sleep(1)` can take 15.6 ms. 1.5.3 only increased the resolution after the processor check had finished.
 
 #### Timer
 
@@ -158,24 +158,39 @@ cmake -G Ninja -B build -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DCMAKE_RC_COMPI
 | `src` | Code used by both |
 | `tests` | Test suite, and a small program that behaves like the game |
 
+## Checking the download
+
+You can check that the files in a release were built from this source code. 2.1.1 was built with LLVM-MinGW 20261202 (msvcrt, x86_64) and the commands above.
+
+1. Download **Source code (zip)** from the [release page](https://github.com/Fostercare5988/VanillaFixes/releases) and build it with the same version of the compiler. Don't use `git` for this on Windows: it can change the line endings of the manifest, which is a part of `VanillaFixes.exe`.
+2. Compare both files with the ones in `VanillaFixes.zip`:
+
+```
+fc.exe /b bin\VanillaFixes.exe C:\path\to\the\downloaded\VanillaFixes.exe
+```
+
+The only difference is the time of building, in the four bytes that start at 0x80.
+
+`llvm-objdump -p` (included in LLVM-MinGW) or `dumpbin /imports` shows all Windows functions that the files use. There are none for network connections or for the registry. The functions that are looked up at runtime are `LoadLibraryW`, `SetProcessDpiAwarenessContext`, `SetProcessInformation`, `Direct3DCreate9` (only for the self-test) and the `Load` function of mods.
+
 ## Tests
 
-Add `-DBUILD_TESTS=ON` to the first command (MinGW only) and run `ctest` in the `build` directory after compiling. You don't need a game client: the tests launch a small program that imitates the startup code of the game, together with a fake mod and a fake `d3d9.dll`. They cover the signature search, the calibration, `dlls.txt`, the command line, the most common error messages, a DXVK self-test that is slow or never finishes, and 60 launches in a row.
+Add `-DBUILD_TESTS=ON` to the first command (MinGW only) and run `ctest` in the `build` directory after compiling. You don't need a game client: the tests launch a small program that imitates the startup code of the game, together with a fake mod and a fake `d3d9.dll`. They cover the signature search, the calibration, the processor check, `dlls.txt`, the command line, the most common error messages, a DXVK self-test that is slow or never finishes, and 60 launches in a row.
 
 Message boxes will open and close on their own while the tests are running.
 
 ## Measurements, and what has not been tested
 
-Time until the window of the game appears (Ryzen 7 8845HS with 16 logical processors, Windows 11, 1.12.1 with DXVK). The numbers are the median:
+Time until the window of the game appears (Ryzen 7 8845HS with 16 logical processors, Windows 11, 1.12.1 with DXVK). The numbers are the median of 3 launches:
 
-| | Without VanillaFixes | 1.5.3 | 2.1 |
-|---|---|---|---|
-| No other mods | 1.28 s | 1.30 s | 0.33 s |
-| SuperWoW, ClassicAPI, nampower, UnitXP SP3, AuctionQueryThrottle | | 1.15 s | 0.37 s |
+| | 1.5.3 | 2.1 |
+|---|---|---|
+| No other mods | 1.29 s | 0.37 s |
+| SuperWoW, ClassicAPI, nampower, UnitXP SP3, AuctionQueryThrottle | 1.14 s | 0.42 s |
 
-1.5.3 was built from source with the same compiler (LLVM-MinGW). The first two columns were measured in two series of 6 launches, and 2.1 a day later in a series of 3 launches. 2.0 was part of both measurements as a reference, with a difference of less than 3%.
+Both versions were measured right after each other, with the original files of 1.5.3. The first launch of every series doesn't count, because Windows has to check new files.
 
-2.1 started and exited without problems in 17 of 17 launches, 9 of them with the mods in the second row.
+2.1.1 started and exited without problems in 9 of 9 launches, 5 of them with the mods in the second row.
 
 The following has **not** been tested with 2.1:
 
@@ -189,4 +204,4 @@ The release is for players, so it consists of a single file. `VanillaFixes.zip` 
 
 Don't include a `dlls.txt`. It would replace the list of mods of everyone who is updating.
 
-The version number is in [`src/version.rc`](../src/version.rc).
+The version number is in [`src/version.rc`](../src/version.rc) and [`src/launcher/launcher.manifest`](../src/launcher/launcher.manifest). The version of the compiler is mentioned in [Checking the download](#checking-the-download).
