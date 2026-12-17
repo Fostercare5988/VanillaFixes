@@ -3,8 +3,7 @@
 
 #include <winver.h>
 
-#define VF_VERSION        2,1,1,0
-#define VF_VERSION_STRING "2.1.1.0"
+#include "version.h"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION     VF_VERSION
@@ -23,7 +22,7 @@ BEGIN
 			VALUE "FileDescription",  VF_DESCRIPTION
 			VALUE "FileVersion",      VF_VERSION_STRING
 			VALUE "InternalName",     VF_NAME
-			VALUE "LegalCopyright",   "Copyright (c) 2026 Fostercare5988 (based on VanillaFixes by Hannes Mann)"
+			VALUE "LegalCopyright",   "Copyright (c) 2026 Fostercare5988 (based on VanillaFixes by hannesmann)"
 			VALUE "OriginalFilename", VF_FILENAME
 			VALUE "ProductName",      "VanillaFixes"
 			VALUE "ProductVersion",   VF_VERSION_STRING

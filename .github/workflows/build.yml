@@ -1,0 +1,76 @@
+# Builds VanillaFixes.zip from the source code on this page when the tag of a new version is pushed, and runs all tests.
+# GitHub signs a record of this, so that everyone can check where the files come from. See docs/TECHNICAL.md.
+name: Build
+
+on:
+  push:
+    tags: ["v*"]
+  # Try it without a new version (nothing is signed)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    env:
+      COMPILER: llvm-mingw-20261202-msvcrt-x86_64
+      COMPILER_URL: https://github.com/mstorsjo/llvm-mingw/releases/download/20261202
+      COMPILER_SHA256: 219905f2c98865da365239f7948b68bc5d2be7967d0ec5305f0add97a874a096
+
+    steps:
+      # The manifest is a part of VanillaFixes.exe, so its line endings must not be changed
+      - name: Configure git
+        run: git config --global core.autocrlf false
+
+      - name: Download the source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the compiler
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "$COMPILER_URL/$COMPILER.zip"
+          echo "$COMPILER_SHA256  $COMPILER.zip" | sha256sum --check
+          7z x -bso0 "$COMPILER.zip"
+          echo "$RUNNER_TEMP/$COMPILER/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          cmake -G Ninja -B build -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DCMAKE_RC_COMPILER=i686-w64-mingw32-windres -DBUILD_TESTS=ON
+          cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Create VanillaFixes.zip
+        run: |
+          # Set-Content writes Windows line endings
+          Get-Content docs/zip-readme.txt | Set-Content "VanillaFixes - Read me.txt"
+          Compress-Archive bin/VanillaFixes.exe, bin/VfPatcher.dll, "VanillaFixes - Read me.txt" VanillaFixes.zip
+
+      - name: Sign
+        if: github.ref_type == 'tag'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            VanillaFixes.zip
+            bin/VanillaFixes.exe
+            bin/VfPatcher.dll
+
+      - name: Upload VanillaFixes.zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: VanillaFixes.zip
+          archive: false
+          if-no-files-found: error

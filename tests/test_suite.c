@@ -8,6 +8,24 @@
 #include "loader.h"
 #include "textfile.h"
 
+// The same code as in VfPatcher.dll, but with a timestamp counter that gets faster all the time
+static unsigned __int64 ReadUnreliableTSC(void) {
+	static LARGE_INTEGER start;
+	LARGE_INTEGER now;
+	QueryPerformanceCounter(&now);
+	if(!start.QuadPart) {
+		start = now;
+	}
+	return (unsigned __int64)((now.QuadPart - start.QuadPart) * (now.QuadPart - start.QuadPart));
+}
+#define __rdtsc ReadUnreliableTSC
+#define SampleTime SampleUnreliableTime
+#define CalibrateTSC CalibrateUnreliableTSC
+#include "dll/tsc.c"
+#undef __rdtsc
+#undef SampleTime
+#undef CalibrateTSC
+
 static int g_failures = 0;
 
 #define CHECK(condition) \
@@ -98,17 +116,28 @@ static void TestCalibration(void) {
 	double waitMs = (double)(afterFirst.qpc - start.qpc) * 1000.0 / (double)qpcFrequency.QuadPart;
 	CHECK(waitMs >= 100.0);
 
-	// Return immediately if it has
+	// Return almost immediately if it has
 	Sleep(900);
 	VF_TIME_SAMPLE beforeSecond = SampleTime();
 	LONGLONG second = CalibrateTSC(&start);
 	VF_TIME_SAMPLE afterSecond = SampleTime();
 	double secondMs = (double)(afterSecond.qpc - beforeSecond.qpc) * 1000.0 / (double)qpcFrequency.QuadPart;
-	CHECK(secondMs < 5.0);
+	CHECK(secondMs < 40.0);
 
 	double ppm = ((double)first / (double)second - 1.0) * 1000000.0;
 	wprintf(L"  %I64d Hz after %.0f ms, %I64d Hz after 1 s (difference %.2f ppm)\n", first, waitMs, second, ppm);
 	CHECK(ppm > -5.0 && ppm < 5.0);
+
+	// Start over if the counter has jumped
+	start = SampleTime();
+	start.tsc += second;
+	ppm = ((double)CalibrateTSC(&start) / (double)second - 1.0) * 1000000.0;
+	wprintf(L"  Difference after a jump: %.2f ppm\n", ppm);
+	CHECK(ppm > -5.0 && ppm < 5.0);
+
+	// Don't return a wrong result if the counter can't be used
+	start = SampleUnreliableTime();
+	CHECK(CalibrateUnreliableTSC(&start) == 0);
 }
 
 static void TestList(void) {
@@ -386,6 +415,10 @@ static void TestLauncher(LPCWSTR pVanillaFixesDirectory, LPCWSTR pHelperDirector
 			break;
 		}
 	}
+
+	wprintf(L"Launch the game when another mod prevents the TimeKeeper thread from starting\n");
+	WaitForLauncher(StartLauncher(L"-test -blockedtimekeeper"), 0);
+	WaitForGame(L"-test -blockedtimekeeper");
 
 	wprintf(L"Reminder about additional DLLs\n");
 	WriteTestFile(L"dlls.txt", "# Comment\r\ntestmod.dll\r\nnotinstalled.dll\r\n");

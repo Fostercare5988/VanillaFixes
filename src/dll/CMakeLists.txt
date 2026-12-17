@@ -9,8 +9,9 @@ add_library(vanillafixes_dll SHARED
 
 	"dll.rc")
 
-# File included by dll.rc, which is not detected automatically
-set_source_files_properties("dll.rc" PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/src/version.rc")
+# Files included by dll.rc, which are not detected automatically
+set_source_files_properties("dll.rc" PROPERTIES OBJECT_DEPENDS
+	"${CMAKE_SOURCE_DIR}/src/version.rc;${CMAKE_SOURCE_DIR}/src/version.h")
 
 target_link_libraries(vanillafixes_dll PRIVATE vanillafixes_common)
 

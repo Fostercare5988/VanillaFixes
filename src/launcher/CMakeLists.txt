@@ -11,7 +11,7 @@ add_executable(vanillafixes_launcher WIN32
 
 # Files included by launcher.rc, which are not detected automatically
 set_source_files_properties("launcher.rc" PROPERTIES OBJECT_DEPENDS
-	"${CMAKE_SOURCE_DIR}/src/version.rc;${CMAKE_CURRENT_SOURCE_DIR}/launcher.manifest;${CMAKE_CURRENT_SOURCE_DIR}/vanillafixes.ico")
+	"${CMAKE_SOURCE_DIR}/src/version.rc;${CMAKE_SOURCE_DIR}/src/version.h;${CMAKE_CURRENT_SOURCE_DIR}/launcher.manifest;${CMAKE_CURRENT_SOURCE_DIR}/vanillafixes.ico")
 
 target_link_libraries(vanillafixes_launcher PRIVATE vanillafixes_common)
 

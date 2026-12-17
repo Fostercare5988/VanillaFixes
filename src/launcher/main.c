@@ -67,6 +67,7 @@ static BOOL RemoteLoadLibrary(HANDLE hProcess, LPCWSTR pDllPath, LPCWSTR pSoluti
 	LPTHREAD_START_ROUTINE pLoadLibrary =
 		(LPTHREAD_START_ROUTINE)GetProcAddress(GetModuleHandle(L"kernel32"), "LoadLibraryW");
 	SIZE_T pathSize = (lstrlen(pDllPath) + 1) * sizeof(WCHAR);
+	DWORD start = GetTickCount();
 
 	// Copy the path to the game process and create a thread that calls LoadLibraryW
 	HANDLE hThread = NULL;
@@ -107,6 +108,8 @@ static BOOL RemoteLoadLibrary(HANDLE hProcess, LPCWSTR pDllPath, LPCWSTR pSoluti
 		MessageBoxF(MB_ICONERROR, L"%ls could not be loaded.\r\n\r\n%ls", PathFindFileName(pDllPath), pSolution);
 		return FALSE;
 	}
+
+	DebugOutputF(L"%ls: Loaded in %lu ms", PathFindFileName(pDllPath), GetTickCount() - start);
 	return TRUE;
 }
 

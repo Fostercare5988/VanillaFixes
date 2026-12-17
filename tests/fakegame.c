@@ -7,6 +7,8 @@
 #include <shlwapi.h>
 #include <intrin.h>
 
+#include "version.h"
+
 // Variables with the same purpose as in the game (see VF_ADDRESSES)
 void* g_timeManager;
 DWORD g_useTSC;
@@ -246,6 +248,9 @@ static void CheckMod(void) {
 		DWORD* pLoadThread = (DWORD*)GetProcAddress(hMod, "g_loadThread");
 		CHECK(pLoadCalls && *pLoadCalls == 1);
 		CHECK(pLoadThread && *pLoadThread == GetCurrentThreadId());
+
+		LPCWSTR pVersion = (LPCWSTR)GetProcAddress(hMod, "g_vanillaFixesVersion");
+		CHECK(pVersion && !lstrcmp(pVersion, TEXT(VF_VERSION_STRING)));
 	}
 }
 
@@ -271,6 +276,8 @@ static VOID CALLBACK ResumeTimeKeeper(PVOID pThread, BOOLEAN timerFired) {
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pArgs, int nCmdShow) {
 	// The main thread can arrive at GetCPUFrequency before the TimeKeeper thread has started
 	BOOL slowTimeKeeper = StrStr(GetCommandLine(), L"-slowtimekeeper") != NULL;
+	// Another mod can prevent the TimeKeeper thread from starting
+	BOOL blockedTimeKeeper = StrStr(GetCommandLine(), L"-blockedtimekeeper") != NULL;
 
 	DWORD timeBefore = OsGetAsyncTimeMs();
 
@@ -278,7 +285,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pArgs, i
 	static DWORD timeManager;
 	g_timeManager = &timeManager;
 	CheckProcessors();
-	HANDLE hTimeKeeper = CreateThread(NULL, 0, TimeKeeper, NULL, slowTimeKeeper ? CREATE_SUSPENDED : 0, NULL);
+	HANDLE hTimeKeeper = CreateThread(NULL, 0, TimeKeeper, NULL,
+		slowTimeKeeper || blockedTimeKeeper ? CREATE_SUSPENDED : 0, NULL);
 	if(slowTimeKeeper) {
 		// Resume the thread when the main thread is already waiting
 		HANDLE hTimer;
@@ -287,12 +295,21 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pArgs, i
 
 	LONGLONG frequency = GetCPUFrequency();
 
-	// VfPatcher.dll must have unloaded itself at this point
-	CHECK(!GetModuleHandle(L"VfPatcher.dll"));
-	CHECK(IsTimeKeeperRestored());
+	if(blockedTimeKeeper) {
+		// VfPatcher.dll must not wait forever. It has to stay in memory, because the thread can still arrive there.
+		CHECK(GetModuleHandle(L"VfPatcher.dll"));
+		CHECK(!IsTimeKeeperRestored());
+		ResumeThread(hTimeKeeper);
+		CHECK(WaitForSingleObject(hTimeKeeper, 5000) == WAIT_OBJECT_0);
+	}
+	else {
+		// VfPatcher.dll must have unloaded itself at this point
+		CHECK(!GetModuleHandle(L"VfPatcher.dll"));
+		CHECK(IsTimeKeeperRestored());
+		CHECK(WaitForSingleObject(hTimeKeeper, 0) == WAIT_OBJECT_0);
+	}
 	CHECK(IsGetCPUFrequencyRestored());
 	CHECK(IsCheckProcessorsRestored());
-	CHECK(WaitForSingleObject(hTimeKeeper, 0) == WAIT_OBJECT_0);
 	CHECK(!g_originalTimeKeeperCalled);
 	CHECK(!g_originalFrequencyCalled);
 
@@ -307,6 +324,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pArgs, i
 #endif
 	CHECK((int)(OsGetAsyncTimeMs() - timeBefore) >= 0);
 	CheckMod();
+
+	// The version of VanillaFixes must be available for as long as the game is running
+	WCHAR version[16] = L"";
+	GetEnvironmentVariable(L"VANILLAFIXES_VERSION", version, ARRAYSIZE(version));
+	CHECK(!lstrcmp(version, TEXT(VF_VERSION_STRING)));
 
 	if(!StrStr(GetCommandLine(), L"-quick")) {
 		CheckTimer(frequency);

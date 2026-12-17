@@ -6,6 +6,7 @@
 #include "memory.h"
 #include "os.h"
 #include "tsc.h"
+#include "version.h"
 
 // VfPatcher.dll is loaded before any game code has been executed and removes itself before the login screen appears:
 //
@@ -35,6 +36,9 @@ static VF_TIME_SAMPLE g_loadTime;
 
 // Handle to the TimeKeeper thread, set by the thread itself
 static volatile HANDLE g_hTimeKeeperThread;
+
+// How long the TimeKeeper thread may need to start, and then to finish. This normally takes less than a millisecond.
+#define TIMEKEEPER_TIMEOUT_MS 2000
 
 // Size of a JMP instruction with a relative address
 #define JMP_SIZE 5
@@ -72,8 +76,9 @@ static BOOL InstallPatch(PBYTE pTarget, const BYTE* pCode) {
 	return TRUE;
 }
 
-static void RemovePatches(void) {
-	while(g_patchCount > 0) {
+// Restore the original code, except for a number of patches that were installed first
+static void RemovePatches(int remaining) {
+	while(g_patchCount > remaining) {
 		g_patchCount--;
 		WriteCode(g_patches[g_patchCount].pTarget, g_patches[g_patchCount].originalCode);
 	}
@@ -103,8 +108,34 @@ static DWORD WINAPI VfTimeKeeper(LPVOID lpParameter) {
 	return 0;
 }
 
+// Wait until the TimeKeeper thread is finished. Returns FALSE if nothing is known about it, for example because another mod has
+// replaced TimeKeeper as well.
+static BOOL WaitForTimeKeeper(void) {
+	// The thread was created a moment ago and may not have been scheduled yet
+	DWORD start = GetTickCount();
+	while(!g_hTimeKeeperThread && GetTickCount() - start < TIMEKEEPER_TIMEOUT_MS) {
+		Sleep(1);
+	}
+
+	if(!g_hTimeKeeperThread || WaitForSingleObject(g_hTimeKeeperThread, TIMEKEEPER_TIMEOUT_MS) != WAIT_OBJECT_0) {
+		return FALSE;
+	}
+	CloseHandle(g_hTimeKeeperThread);
+	return TRUE;
+}
+
 static void ConfigureTimer(void) {
 	LONGLONG ticksPerSecond = CalibrateTSC(&g_loadTime);
+	if(!ticksPerSecond) {
+		// The game would run at the wrong speed. Let it use GetTickCount, which isn't smooth but always correct. GetCPUFrequency
+		// still needs a result, but the game only wants to know if the processor is faster than 1.5 GHz.
+		*g_addresses.pCPUFrequencyLow = 2000000000;
+		MessageBoxF(MB_ICONWARNING,
+			L"The clock of your processor could not be measured reliably, so the game will run without the fix.\r\n\r\n"
+			L"Restart your PC and try again. This can also happen if Windows is running in a virtual machine.");
+		return;
+	}
+
 	double toMilliseconds = 1000.0 / (double)ticksPerSecond;
 	// Continue from the current value of GetTickCount, which is what the game has been using until now
 	double offset = (double)GetTickCount() - (double)(LONGLONG)__rdtsc() * toMilliseconds;
@@ -149,8 +180,10 @@ static void InitAdditionalDLLs(void) {
 		}
 
 		PLOAD pLoad = (PLOAD)GetProcAddress(hModule, "Load");
+		DWORD start = GetTickCount();
 		DWORD error = pLoad ? pLoad() : 0;
-		DebugOutputF(L"%ls: %ls (%lu)", pFileName, pLoad ? L"Called Load function" : L"No Load function", error);
+		DebugOutputF(L"%ls: %ls (result %lu, %lu ms)", pFileName, pLoad ? L"Called Load function" : L"No Load function", error,
+			GetTickCount() - start);
 		if(error) {
 			MessageBoxF(MB_ICONERROR, L"%ls was not loaded properly (error %lu).", pFileName, error);
 		}
@@ -162,18 +195,19 @@ static void InitAdditionalDLLs(void) {
 // Does everything that has to be done on the main thread before the game continues.
 // Returns the address of the code in the game that should be executed next.
 static USED_BY_ASM PBYTE VfMain(void) {
-	// The TimeKeeper thread was created a moment ago and may not have been scheduled yet
-	while(!g_hTimeKeeperThread) {
-		Sleep(1);
+	BOOL finished = WaitForTimeKeeper();
+	if(!finished) {
+		// The thread could still arrive at our replacement, so the DLL and the first patch have to stay
+		HMODULE hModule;
+		GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)&VfTimeKeeper, &hModule);
+		DebugOutputF(L"The TimeKeeper thread did not finish. VfPatcher.dll will stay in memory.");
 	}
-	WaitForSingleObject(g_hTimeKeeperThread, INFINITE);
-	CloseHandle(g_hTimeKeeperThread);
 
 	ConfigureTimer();
-	RemovePatches();
+	RemovePatches(finished ? 0 : 1);
 	InitAdditionalDLLs();
 
-	DebugOutputF(L"Done! Unloading from process %lu...", GetCurrentProcessId());
+	DebugOutputF(L"Done!");
 	return g_addresses.pReturnCPUFrequency;
 }
 
@@ -223,6 +257,15 @@ static BOOL Attach(void) {
 	IncreaseTimerResolution();
 	DisablePowerThrottling();
 
+	// Other mods can use this to find out if VanillaFixes is active. It's the only thing that is still there after unloading.
+	SetEnvironmentVariable(L"VANILLAFIXES_VERSION", TEXT(VF_VERSION_STRING));
+
+	// TimeKeeper must be the first patch, see VfMain
+	if(!InstallHook(g_addresses.pTimeKeeper, &VfTimeKeeper) ||
+		!InstallHook(g_addresses.pGetCPUFrequency, &VfGetCPUFrequency)) {
+		return FALSE;
+	}
+
 	// CheckProcessors creates a thread on every logical processor to find out which of them share a core. The game calls
 	// Sleep(10) before it starts the thread, and again until the thread is finished. This is much longer than necessary.
 	if(g_addresses.pSleepBeforeCheck) {
@@ -230,8 +273,7 @@ static BOOL Attach(void) {
 		ChangeSleep(g_addresses.pSleepDuringCheck, 1);
 	}
 
-	return InstallHook(g_addresses.pTimeKeeper, &VfTimeKeeper) &&
-		InstallHook(g_addresses.pGetCPUFrequency, &VfGetCPUFrequency);
+	return TRUE;
 }
 
 BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD reason, LPVOID pReserved) {
@@ -243,7 +285,7 @@ BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD reason, LPVOID pReserved) {
 
 	// Don't leave anything behind if the DLL is unloaded early. There is no need to clean up if the process is exiting.
 	if(reason == DLL_PROCESS_DETACH && !pReserved) {
-		RemovePatches();
+		RemovePatches(0);
 	}
 
 	return TRUE;

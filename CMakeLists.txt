@@ -50,7 +50,9 @@ else()
 	# msse2 needed for _mm_lfence
 	target_compile_options(vanillafixes_common INTERFACE
 		"$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Wno-unused-parameter;-Wno-cast-function-type;-msse2;-fno-strict-aliasing;-ffunction-sections;-fdata-sections;-fno-asynchronous-unwind-tables;-fno-ident>")
-	target_link_options(vanillafixes_common INTERFACE "-static-libgcc" "-municode" "-Wl,--gc-sections")
+	# The time of building is not stored, so that the same source code always results in the same files
+	target_link_options(vanillafixes_common INTERFACE
+		"-static-libgcc" "-municode" "-Wl,--gc-sections" "-Wl,--no-insert-timestamp")
 
 	if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
 		target_link_options(vanillafixes_common INTERFACE "-s")
