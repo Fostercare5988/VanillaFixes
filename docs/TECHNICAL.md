@@ -5,7 +5,7 @@ This page is for programmers. Players will find everything they need in the [gui
 - [The problem](#the-problem)
 - [How VanillaFixes works](#how-vanillafixes-works)
 - [What changed since 1.5.3](#what-changed-since-153)
-- [Reference](#reference): command line, `dlls.txt`, other launchers, debug output
+- [Reference](#reference): command line, `dlls.txt`, information for mods, other launchers, debug output
 - [Anti-cheat](#anti-cheat)
 - [Building](#building), [checking the download](#checking-the-download) and [tests](#tests)
 - [Measurements, and what has not been tested](#measurements-and-what-has-not-been-tested)
@@ -36,11 +36,11 @@ Processors made since about 2007 have an invariant timestamp counter, which runs
 
 ### DLL (`VfPatcher.dll`)
 
-1. `DllMain` searches the code of the game for seven signatures to find the addresses of three functions and four variables. It takes a first sample of the timestamp counter and the performance counter, enables DPI awareness, requests a timer resolution of 0.5 ms, turns off power throttling, and writes a 5 byte `JMP` to the start of `OsTimeManager::TimeKeeper` and `GetCPUFrequency`. It also [shortens two calls to `Sleep`](#startup) in `CheckProcessors`. This signature is optional.
+1. `DllMain` searches the code of the game for seven signatures to find the addresses of three functions and four variables. It takes a first sample of the timestamp counter and the performance counter, enables DPI awareness, requests a timer resolution of 0.5 ms, turns off power throttling, sets the environment variable [`VANILLAFIXES_VERSION`](#information-for-mods), and writes a 5 byte `JMP` to the start of `OsTimeManager::TimeKeeper` and `GetCPUFrequency`. It also [shortens two calls to `Sleep`](#startup) in `CheckProcessors`. This signature is optional.
 2. The game starts a thread for `TimeKeeper`. The original function would stay active and adjust the timer during gameplay. The replacement returns immediately.
 3. The game calls `GetCPUFrequency` on the main thread. The replacement:
-   - waits for the `TimeKeeper` thread to exit;
-   - takes a second sample and calculates the frequency of the timestamp counter. The samples must be at least 100 ms apart, which limits the error to less than 1 ppm (4 ms per hour);
+   - waits for the `TimeKeeper` thread to exit. If it doesn't appear within 2 seconds, for example because a mod has replaced `TimeKeeper` as well, the game continues. In this case `VfPatcher.dll` and the first `JMP` stay in memory, because the thread could still arrive there;
+   - takes a second sample and calculates the frequency of the timestamp counter. The samples must be at least 100 ms apart, which limits the error to less than 1 ppm (4 ms per hour). A third sample in between shows if the counter runs at a constant speed;
    - writes the frequency, scale and offset to the variables of the game. The time continues from the current value of `GetTickCount`;
    - restores the original code of all three functions;
    - calls the `Load` function of every mod that exports one;
@@ -48,7 +48,7 @@ Processors made since about 2007 have an invariant timestamp counter, which runs
 
 `GetCPUFrequency` has to be replaced because it depends on `TimeKeeper`. The original function asks Windows for the frequency with `CallNtPowerInformation`, but its buffer only has room for four logical processors. If there are more, the call fails, and the game repeats `Sleep(500)` until `TimeKeeper` has measured the frequency. Without `TimeKeeper` it would wait forever. Together with the [processor check](#startup), this is also why the game starts slowly without VanillaFixes. (Thanks to [brues-code](https://github.com/brues-code/vanillafixes) for finding this out.)
 
-All of this happens before the login screen appears. The DLL is not in memory anymore when you see it, and the code of the game is the same as before. Only the variables, the timer resolution and the process settings remain. They belong to the game process and disappear with it. Nothing is installed, and no settings of Windows are changed.
+All of this happens before the login screen appears. The DLL is not in memory anymore when you see it, and the code of the game is the same as before. Only the variables, the timer resolution, the process settings and the environment variable remain. They belong to the game process and disappear with it. Nothing is installed, and no settings of Windows are changed.
 
 ## What changed since 1.5.3
 
@@ -68,9 +68,11 @@ This version is based on commit [`a4c42e6`](https://github.com/hannesmann/vanill
 - **Mods that use `timeBeginPeriod`.** The resolution is shared by the whole process. 1.5.3 only called `NtSetTimerResolution`, and its request was lost when a mod called `timeBeginPeriod` followed by `timeEndPeriod`. 2.1 also keeps a request from `timeBeginPeriod` open.
 - **Calibration.** Every sample is the best of 16 attempts, so it doesn't matter if the thread is interrupted. In two series of 7 and 6 launches, the measured frequency varied by 1.3 and 0.8 ppm.
 
+- **Unreliable counters.** If the two parts of the calibration differ by more than 1 %, it starts over. After three attempts the game keeps its own timer and a message is shown, because a wrong frequency would change the speed of the game.
+
 #### Mods
 
-- **DPI awareness** is set before any mod is loaded. Only the first attempt in a process is successful. UnitXP SP3 calls `SetProcessDPIAware` in `DllMain`, which is less suitable if there are monitors with different scaling, and used to win.
+- **DPI awareness** is set before any mod is loaded. Only the first attempt in a process is successful. UnitXP SP3 calls `SetProcessDPIAware` in `DllMain`, which is less suitable if there are monitors with different scaling, and used to win. Players can choose another mode with **Override high DPI scaling behavior** in the properties of `WoW.exe`, which has priority over both.
 - **`Load` functions** are called when the timer has been configured and the original code of the game has been restored.
 - **`dlls.txt`** can contain quotes, tabs, spaces before a file name and a byte order mark. Duplicates are ignored.
 - A DLL has 30 seconds to load instead of 10, and there is a separate message if this isn't enough.
@@ -85,6 +87,7 @@ This version is based on commit [`a4c42e6`](https://github.com/hannesmann/vanill
 
 - The test starts before the game does, and the game waits for the result (3 seconds at most). 1.5.3 started the test after the game and showed the message while the game was crashing.
 - **Yes** terminates the game, renames `d3d9.dll` to `d3d9.dll.disabled` and starts over with the same arguments. **No** (the default) resumes the game.
+- If the test fails after the 3 seconds, only the main thread of the game is paused, and the game may already be using DXVK. **No** can lead to a crash in this case. **Yes** always works, because it starts a new process.
 - The result is known before anything is unloaded, so a driver or overlay that crashes when it is unloaded doesn't cause a false alarm.
 
 #### Unloading
@@ -95,8 +98,8 @@ This version is based on commit [`a4c42e6`](https://github.com/hannesmann/vanill
 
 | | 1.5.3 | 2.1 |
 |---|---|---|
-| `VanillaFixes.exe` | 88,576 bytes | 46,592 bytes |
-| `VfPatcher.dll` | 72,704 bytes | 9,216 bytes |
+| `VanillaFixes.exe` | 88,576 bytes | 47,104 bytes |
+| `VfPatcher.dll` | 72,704 bytes | 10,752 bytes |
 
 MinHook was replaced by a few lines of code, and the files don't contain a C runtime if they are built with MinGW. They only use DLLs that are part of Windows.
 
@@ -115,8 +118,12 @@ An argument that ends with `.exe` is the game. The default is `WoW.exe`. The exi
 - One path per line, in the order in which the files should be loaded. Relative paths start in the directory of `dlls.txt`.
 - Lines that start with `#` and files that don't exist are ignored.
 - The file is expected next to `VanillaFixes.exe`, or else next to the executable of the game. The encoding is UTF-8.
-- A mod can export `DWORD Load(void)`. It is called on the main thread of the game, when all mods in the list have been loaded and the timer has been configured. It is not called from `DllMain`, so it can do things that are not allowed there, such as loading other DLLs. Any value other than 0 is shown as an error.
 - The list that was accepted by the user is saved in `dlls.txt.cache`.
+
+#### Information for mods
+
+- A mod can export `DWORD Load(void)`. It is called on the main thread of the game, when all mods in the list have been loaded and the timer has been configured. It is not called from `DllMain`, so it can do things that are not allowed there, such as loading other DLLs. Any value other than 0 is shown as an error.
+- The environment variable `VANILLAFIXES_VERSION` contains the version of VanillaFixes, for example `2.1.2`. It is set in the game process before the first mod is loaded, and stays there until the game is closed. Use this to find out if VanillaFixes is active. `VfPatcher.dll` removes itself, so `GetModuleHandle` only finds it during `DllMain`.
 
 #### Other launchers
 
@@ -124,7 +131,7 @@ An argument that ends with `.exe` is the game. The default is `WoW.exe`. The exi
 
 #### Debug output
 
-Both files write messages that start with `VanillaFixes:` to the debug output. Use [DebugView](https://learn.microsoft.com/sysinternals/downloads/debugview) to read them.
+Both files write messages that start with `VanillaFixes:` to the debug output. Use [DebugView](https://learn.microsoft.com/sysinternals/downloads/debugview) to read them. They also show how long it took to load each mod and to call its `Load` function.
 
 ## Anti-cheat
 
@@ -160,22 +167,19 @@ cmake -G Ninja -B build -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DCMAKE_RC_COMPI
 
 ## Checking the download
 
-You can check that the files in a release were built from this source code. 2.1.1 was built with LLVM-MinGW 20261202 (msvcrt, x86_64) and the commands above.
-
-1. Download **Source code (zip)** from the [release page](https://github.com/Fostercare5988/VanillaFixes/releases) and build it with the same version of the compiler. Don't use `git` for this on Windows: it can change the line endings of the manifest, which is a part of `VanillaFixes.exe`.
-2. Compare both files with the ones in `VanillaFixes.zip`:
+Since 2.1.2, `VanillaFixes.zip` is [built by GitHub](../.github/workflows/build.yml) from the source code of the release. GitHub also runs the tests and signs a record of where the files come from. You can check the zip or one of the files in it with the [GitHub CLI](https://cli.github.com):
 
 ```
-fc.exe /b bin\VanillaFixes.exe C:\path\to\the\downloaded\VanillaFixes.exe
+gh attestation verify VanillaFixes.zip --repo Fostercare5988/VanillaFixes
 ```
 
-The only difference is the time of building, in the four bytes that start at 0x80.
+You can also build the files yourself. They are identical if you use the same compiler (LLVM-MinGW 20261202, msvcrt, x86_64) and **Source code (zip)** from the [release page](https://github.com/Fostercare5988/VanillaFixes/releases). Don't use `git` for this on Windows: it can change the line endings of the manifest, which is a part of `VanillaFixes.exe`.
 
 `llvm-objdump -p` (included in LLVM-MinGW) or `dumpbin /imports` shows all Windows functions that the files use. There are none for network connections or for the registry. The functions that are looked up at runtime are `LoadLibraryW`, `SetProcessDpiAwarenessContext`, `SetProcessInformation`, `Direct3DCreate9` (only for the self-test) and the `Load` function of mods.
 
 ## Tests
 
-Add `-DBUILD_TESTS=ON` to the first command (MinGW only) and run `ctest` in the `build` directory after compiling. You don't need a game client: the tests launch a small program that imitates the startup code of the game, together with a fake mod and a fake `d3d9.dll`. They cover the signature search, the calibration, the processor check, `dlls.txt`, the command line, the most common error messages, a DXVK self-test that is slow or never finishes, and 60 launches in a row.
+Add `-DBUILD_TESTS=ON` to the first command (MinGW only) and run `ctest` in the `build` directory after compiling. You don't need a game client: the tests launch a small program that imitates the startup code of the game, together with a fake mod and a fake `d3d9.dll`. They cover the signature search, the calibration, the processor check, `dlls.txt`, the command line, the most common error messages, a `TimeKeeper` thread that never starts, a DXVK self-test that is slow or never finishes, and 60 launches in a row.
 
 Message boxes will open and close on their own while the tests are running.
 
@@ -188,9 +192,9 @@ Time until the window of the game appears (Ryzen 7 8845HS with 16 logical proces
 | No other mods | 1.29 s | 0.37 s |
 | SuperWoW, ClassicAPI, nampower, UnitXP SP3, AuctionQueryThrottle | 1.14 s | 0.42 s |
 
-Both versions were measured right after each other, with the original files of 1.5.3. The first launch of every series doesn't count, because Windows has to check new files.
+The original files of 1.5.3 and 2.1.1 were measured right after each other. The first launch of every series doesn't count, because Windows has to check new files.
 
-2.1.1 started and exited without problems in 9 of 9 launches, 5 of them with the mods in the second row.
+With 2.1.2, the window appeared after 0.36 to 0.48 s without other mods and after 0.41 to 0.42 s with them. It started and exited without problems in 15 of 15 launches, 5 of them with the mods in the second row.
 
 The following has **not** been tested with 2.1:
 
@@ -200,8 +204,10 @@ The following has **not** been tested with 2.1:
 
 ## Making a release
 
-The release is for players, so it consists of a single file. `VanillaFixes.zip` contains `VanillaFixes.exe`, `VfPatcher.dll` and [`zip-readme.txt`](zip-readme.txt), which is renamed to `VanillaFixes - Read me.txt` and saved with Windows line endings.
+The release is for players, so it consists of a single file. `VanillaFixes.zip` contains `VanillaFixes.exe`, `VfPatcher.dll` and [`zip-readme.txt`](zip-readme.txt), which is renamed to `VanillaFixes - Read me.txt`.
+
+1. Change the version in [`src/version.h`](../src/version.h) and [`src/launcher/launcher.manifest`](../src/launcher/launcher.manifest).
+2. Push a tag such as `v2.1.2`. GitHub [builds and tests](../.github/workflows/build.yml) `VanillaFixes.zip`.
+3. Download this file from the page of the workflow, test it with the game, and add it to the release.
 
 Don't include a `dlls.txt`. It would replace the list of mods of everyone who is updating.
-
-The version number is in [`src/version.rc`](../src/version.rc) and [`src/launcher/launcher.manifest`](../src/launcher/launcher.manifest). The version of the compiler is mentioned in [Checking the download](#checking-the-download).

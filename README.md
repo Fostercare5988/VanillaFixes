@@ -31,7 +31,8 @@ It's good to ask, because this version is new. You don't have to take our word f
 
 - **What it does:** it starts the game, gives it a precise clock, starts your mods, and removes itself from memory before you see the login screen.
 - **What it doesn't do:** it doesn't connect to the internet, and it doesn't change any settings of Windows or any of the game's own files.
-- **How to check it:** [all of the code](src) is on this page, and it's short enough to read completely. Programmers can also [check that the download was made from it](docs/TECHNICAL.md#checking-the-download). If you don't know programming, ask someone you trust who does.
+- **Where the download comes from:** GitHub builds it directly from the code on this page and [keeps a signed record of that](https://github.com/Fostercare5988/VanillaFixes/attestations). It isn't made on someone's PC.
+- **How to check it:** [all of the code](src) is public and short enough to read completely. Programmers can also [check the download](docs/TECHNICAL.md#checking-the-download). If you don't know programming, ask someone you trust who does.
 
 Only download VanillaFixes from this page.
 
@@ -46,7 +47,7 @@ Only download VanillaFixes from this page.
 | **A mod that doesn't work** | "DLL entry point returned an error" | Tells you which mod it is and what to do |
 | **DXVK doesn't work on your PC** | The game crashes | The game waits and asks you. One click starts it without DXVK |
 | **A changed game file**, such as `WoW_tweaked.exe` | Only starts if `WoW.exe` is there too | Starts either way |
-| **Size** | 161 KB | 56 KB |
+| **Size** | 161 KB | 58 KB |
 
 **What stays the same:** the fix that makes the game smooth. If the original already works well for you, the game itself will feel the same.
 
@@ -167,6 +168,7 @@ VanillaFixes starts the game and adds its fix to it while it loads. Some antivir
 | **[name of a mod] was not loaded properly** or **...was not loaded by the launcher** | The mod itself has a problem. Look for a newer version of it, or put a `#` in front of its name in `dlls.txt`. |
 | **...access to the game was denied** | Your antivirus has probably stopped VanillaFixes. Tell it to allow VanillaFixes. |
 | **...could not be started** | Right-click `WoW.exe`, choose **Properties**, open the **Compatibility** tab, and untick **Run this program in compatibility mode** and **Run this program as an administrator**. |
+| **The clock of your processor could not be measured reliably** | The game works, but without the fix. Restart your PC and start the game again. This can also happen if Windows is running in a virtual machine. |
 | **DXVK self-test failed** | DXVK doesn't work on your PC. See below. |
 | **"d3d9.dll" could not be renamed** | Close the game and move `d3d9.dll` out of your World of Warcraft folder yourself. |
 | **...is the VanillaFixes launcher and not the game** | `VanillaFixes.exe` was renamed to `WoW.exe`. Give it its own name back, and put the real `WoW.exe` in the folder. |
