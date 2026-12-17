@@ -38,7 +38,7 @@ Only download VanillaFixes from this page.
 
 ## What is new compared with the original?
 
-| | Original (1.5.3) | This version (2.1) |
+| | Original (1.5.3) | This version (2.1.2) |
 |---|---|---|
 | **Opening the game** | On our test PC, the window appears after 1.3 seconds | It appears after 0.4 seconds. VanillaFixes takes out unnecessary waiting, and everything the game does itself stays the same |
 | **Game minimized or behind another window** (Windows 11) | Can run less evenly | Keeps running evenly |
@@ -80,7 +80,7 @@ VanillaFixes switches the game to a precise clock. It does this while the game s
 <details>
 <summary><b>Can I get banned for using it?</b></summary><br>
 
-Nobody can promise that you won't, so you use it at your own risk. VanillaFixes doesn't cheat and doesn't change how the game plays. It doesn't change any of the game's files, and it has already removed itself from memory when you see the login screen. The maker of the original, hannesmann, found no sign that it gets in the way of the game's anti-cheat, and this version works the same way. If you want to be sure, ask your server.
+Nobody can promise that you won't, so you use it at your own risk. VanillaFixes doesn't cheat and doesn't change how the game plays. It doesn't change any of the game's files, and it has already removed itself from memory when you see the login screen. There is one rare exception: if another mod gets in its way, `VfPatcher.dll` stays in memory until you close the game, but it doesn't do anything there. The maker of the original, hannesmann, found no sign that it gets in the way of the game's anti-cheat, and this version works the same way. If you want to be sure, ask your server.
 
 </details>
 
@@ -195,4 +195,6 @@ Do you want DXVK to work? Update the driver of your graphics card first. If you 
 
 **For programmers and the curious:** [how it works, what changed in detail and how to build it](docs/TECHNICAL.md)
 
-VanillaFixes was made by [hannesmann](https://github.com/hannesmann), with help from Nolin7777, Daribon and veechs. This version is by [Fostercare5988](https://github.com/Fostercare5988). The idea behind the latest boost to the start of the game comes from [brues-code](https://github.com/brues-code/vanillafixes). It is free and open source ([MIT license](LICENSE)).
+VanillaFixes was made by [hannesmann](https://github.com/hannesmann), with help from Nolin7777, Daribon and veechs. This version is by [Fostercare5988](https://github.com/Fostercare5988). It is free and open source ([MIT license](LICENSE)).
+
+**Thanks** to [brues-code](https://github.com/brues-code/vanillafixes) for the idea behind the faster start, and to Duciel, whose questions and ideas made VanillaFixes more reliable and easier to check.

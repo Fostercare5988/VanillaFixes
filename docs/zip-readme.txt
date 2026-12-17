@@ -1,4 +1,4 @@
-VANILLAFIXES 2.1
+VANILLAFIXES 2.1.2
 
 Makes World of Warcraft 1.12.1 run smoothly on today's PCs.
 Made and tested on Windows 11. It should also work on Windows 10, but we

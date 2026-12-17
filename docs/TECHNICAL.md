@@ -48,7 +48,7 @@ Processors made since about 2007 have an invariant timestamp counter, which runs
 
 `GetCPUFrequency` has to be replaced because it depends on `TimeKeeper`. The original function asks Windows for the frequency with `CallNtPowerInformation`, but its buffer only has room for four logical processors. If there are more, the call fails, and the game repeats `Sleep(500)` until `TimeKeeper` has measured the frequency. Without `TimeKeeper` it would wait forever. Together with the [processor check](#startup), this is also why the game starts slowly without VanillaFixes. (Thanks to [brues-code](https://github.com/brues-code/vanillafixes) for finding this out.)
 
-All of this happens before the login screen appears. The DLL is not in memory anymore when you see it, and the code of the game is the same as before. Only the variables, the timer resolution, the process settings and the environment variable remain. They belong to the game process and disappear with it. Nothing is installed, and no settings of Windows are changed.
+All of this happens before the login screen appears. Unless the `TimeKeeper` thread is missing (see step 3), the DLL is not in memory anymore when you see it, and the code of the game is the same as before. Only the variables, the timer resolution, the process settings and the environment variable remain. They belong to the game process and disappear with it. Nothing is installed, and no settings of Windows are changed.
 
 ## What changed since 1.5.3
 
@@ -56,18 +56,17 @@ This version is based on commit [`a4c42e6`](https://github.com/hannesmann/vanill
 
 #### Startup
 
-- **No fixed waiting time.** 1.5.3 measured the frequency between two samples with `Sleep(500)` in between. 2.1 uses the time that passes anyway while the game is loading.
-- **Shorter waits in the processor check.** If the processor has more than one core, the game wants to know which logical processors share a core (`CheckProcessors`, 0x004299b0). For every one of them it creates a suspended thread, calls `Sleep(10)`, resumes the thread, and calls `Sleep(10)` again until the thread has stored its APIC ID. This takes at least 20 ms per logical processor, or 31 ms with the default timer resolution of Windows. 2.1.1 changes the arguments of both calls (0x00429a03 and 0x00429a17) to 0 and 1, so it takes between 1 and 2 ms. The check is still complete, and the IDs are the same as with the original. (2.1.0 skipped the check, because the game never reads the IDs.)
+- **No fixed waiting time.** 1.5.3 measured the frequency between two samples with `Sleep(500)` in between. This version uses the time that passes anyway while the game is loading.
+- **Shorter waits in the processor check.** If the processor has more than one core, the game wants to know which logical processors share a core (`CheckProcessors`, 0x004299b0). For every one of them it creates a suspended thread, calls `Sleep(10)`, resumes the thread, and calls `Sleep(10)` again until the thread has stored its APIC ID. This takes at least 20 ms per logical processor, or 31 ms with the default timer resolution of Windows. This version changes the arguments of both calls (0x00429a03 and 0x00429a17) to 0 and 1, so it takes between 1 and 2 ms. The check is still complete, and the IDs are the same as with the original. (2.1.0 skipped the check, because the game never reads the IDs.)
 
   The idea comes from [brues-code's version](https://github.com/brues-code/vanillafixes).
 - **Higher timer resolution from the beginning.** With the default resolution of Windows, even `Sleep(1)` can take 15.6 ms. 1.5.3 only increased the resolution after the processor check had finished.
 
 #### Timer
 
-- **Power throttling (Windows 11).** 1.5.3 turned off `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION` and `PROCESS_POWER_THROTTLING_EXECUTION_SPEED` in two calls to `SetProcessInformation`. Each call replaces the previous one, so only the second one had an effect, and Windows could ignore the timer resolution while the window was minimized or covered. 2.1 turns off both in one call.
-- **Mods that use `timeBeginPeriod`.** The resolution is shared by the whole process. 1.5.3 only called `NtSetTimerResolution`, and its request was lost when a mod called `timeBeginPeriod` followed by `timeEndPeriod`. 2.1 also keeps a request from `timeBeginPeriod` open.
+- **Power throttling (Windows 11).** 1.5.3 turned off `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION` and `PROCESS_POWER_THROTTLING_EXECUTION_SPEED` in two calls to `SetProcessInformation`. Each call replaces the previous one, so only the second one had an effect, and Windows could ignore the timer resolution while the window was minimized or covered. This version turns off both in one call.
+- **Mods that use `timeBeginPeriod`.** The resolution is shared by the whole process. 1.5.3 only called `NtSetTimerResolution`, and its request was lost when a mod called `timeBeginPeriod` followed by `timeEndPeriod`. This version also keeps a request from `timeBeginPeriod` open.
 - **Calibration.** Every sample is the best of 16 attempts, so it doesn't matter if the thread is interrupted. In two series of 7 and 6 launches, the measured frequency varied by 1.3 and 0.8 ppm.
-
 - **Unreliable counters.** If the two parts of the calibration differ by more than 1 %, it starts over. After three attempts the game keeps its own timer and a message is shown, because a wrong frequency would change the speed of the game.
 
 #### Mods
@@ -92,11 +91,11 @@ This version is based on commit [`a4c42e6`](https://github.com/hannesmann/vanill
 
 #### Unloading
 
-- In 1.5.3, the `TimeKeeper` thread unloaded the DLL after the main thread had set a flag. The main thread could still be executing the last instructions of the DLL at that moment. In 2.1 the main thread unloads the DLL itself and continues in the code of the game, which makes this impossible.
+- In 1.5.3, the `TimeKeeper` thread unloaded the DLL after the main thread had set a flag. The main thread could still be executing the last instructions of the DLL at that moment. In this version the main thread unloads the DLL itself and continues in the code of the game, which makes this impossible.
 
 #### Size
 
-| | 1.5.3 | 2.1 |
+| | 1.5.3 | 2.1.2 |
 |---|---|---|
 | `VanillaFixes.exe` | 88,576 bytes | 47,104 bytes |
 | `VfPatcher.dll` | 72,704 bytes | 10,752 bytes |
@@ -123,7 +122,7 @@ An argument that ends with `.exe` is the game. The default is `WoW.exe`. The exi
 #### Information for mods
 
 - A mod can export `DWORD Load(void)`. It is called on the main thread of the game, when all mods in the list have been loaded and the timer has been configured. It is not called from `DllMain`, so it can do things that are not allowed there, such as loading other DLLs. Any value other than 0 is shown as an error.
-- The environment variable `VANILLAFIXES_VERSION` contains the version of VanillaFixes, for example `2.1.2`. It is set in the game process before the first mod is loaded, and stays there until the game is closed. Use this to find out if VanillaFixes is active. `VfPatcher.dll` removes itself, so `GetModuleHandle` only finds it during `DllMain`.
+- The environment variable `VANILLAFIXES_VERSION` contains the version of VanillaFixes, for example `2.1.2`. It is set in the game process before the first mod is loaded, and stays there until the game is closed. Use this to find out if VanillaFixes is active. `VfPatcher.dll` removes itself, so `GetModuleHandle` normally only finds it during `DllMain` and `Load`.
 
 #### Other launchers
 
@@ -135,7 +134,7 @@ Both files write messages that start with `VanillaFixes:` to the debug output. U
 
 ## Anti-cheat
 
-VanillaFixes does not modify the game executable, permanently modify any game code, hook any Windows API functions or keep running during gameplay. Warden has a check to verify that the time functions of the game behave as expected, to detect speedhacks. The original was [tested on VMaNGOS](vmangos-timing-check.png) by hannesmann, and it passes this check. 2.1 changes the same variables, but this test has not been repeated with it.
+VanillaFixes does not modify the game executable, permanently modify any game code, hook any Windows API functions or keep running during gameplay. The only exception is a missing `TimeKeeper` thread ([step 3](#dll-vfpatcherdll)): the DLL, which has no threads of its own, and the 5 changed bytes at the start of `TimeKeeper` then stay in memory until the game is closed. Warden has a check to verify that the time functions of the game behave as expected, to detect speedhacks. The original was [tested on VMaNGOS](vmangos-timing-check.png) by hannesmann, and it passes this check. This version changes the same variables, but the test has not been repeated with it.
 
 Some servers check if an unchanged `WoW.exe` exists in the game directory, even if another executable is used.
 
@@ -167,7 +166,7 @@ cmake -G Ninja -B build -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DCMAKE_RC_COMPI
 
 ## Checking the download
 
-Since 2.1.2, `VanillaFixes.zip` is [built by GitHub](../.github/workflows/build.yml) from the source code of the release. GitHub also runs the tests and signs a record of where the files come from. You can check the zip or one of the files in it with the [GitHub CLI](https://cli.github.com):
+Since 2.1.2, `VanillaFixes.zip` is [built by GitHub](../.github/workflows/build.yml) from the source code of the release. GitHub also runs the tests and signs a record of where the files come from. You can check the zip or one of the two program files in it with the [GitHub CLI](https://cli.github.com):
 
 ```
 gh attestation verify VanillaFixes.zip --repo Fostercare5988/VanillaFixes
@@ -187,7 +186,7 @@ Message boxes will open and close on their own while the tests are running.
 
 Time until the window of the game appears (Ryzen 7 8845HS with 16 logical processors, Windows 11, 1.12.1 with DXVK). The numbers are the median of 3 launches:
 
-| | 1.5.3 | 2.1 |
+| | 1.5.3 | 2.1.1 |
 |---|---|---|
 | No other mods | 1.29 s | 0.37 s |
 | SuperWoW, ClassicAPI, nampower, UnitXP SP3, AuctionQueryThrottle | 1.14 s | 0.42 s |
@@ -196,7 +195,7 @@ The original files of 1.5.3 and 2.1.1 were measured right after each other. The 
 
 With 2.1.2, the window appeared after 0.36 to 0.48 s without other mods and after 0.41 to 0.42 s with them. It started and exited without problems in 15 of 15 launches, 5 of them with the mods in the second row.
 
-The following has **not** been tested with 2.1:
+The following has **not** been tested with this version:
 
 - Versions of the game other than 1.12.1
 - Windows 10 and older, Wine and Proton. The files only need functions that exist since Windows Vista. Newer ones are used if they are available.
@@ -206,7 +205,10 @@ The following has **not** been tested with 2.1:
 
 The release is for players, so it consists of a single file. `VanillaFixes.zip` contains `VanillaFixes.exe`, `VfPatcher.dll` and [`zip-readme.txt`](zip-readme.txt), which is renamed to `VanillaFixes - Read me.txt`.
 
-1. Change the version in [`src/version.h`](../src/version.h) and [`src/launcher/launcher.manifest`](../src/launcher/launcher.manifest).
+1. Change the version in all of these places:
+   - [`src/version.h`](../src/version.h) and [`src/launcher/launcher.manifest`](../src/launcher/launcher.manifest)
+   - the first line of [`zip-readme.txt`](zip-readme.txt)
+   - the [comparison in the guide](../README.md#what-is-new-compared-with-the-original) and the [table of sizes](#size), where the sizes may have changed too
 2. Push a tag such as `v2.1.2`. GitHub [builds and tests](../.github/workflows/build.yml) `VanillaFixes.zip`.
 3. Download this file from the page of the workflow, test it with the game, and add it to the release.
 
