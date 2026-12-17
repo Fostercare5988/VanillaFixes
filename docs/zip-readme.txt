@@ -35,7 +35,7 @@ https://github.com/Fostercare5988/VanillaFixes
 
 WHO MADE IT
 
-VanillaFixes was made by Hannes Mann:
+VanillaFixes was made by hannesmann:
 https://github.com/hannesmann/vanillafixes
 
 This version is by Fostercare5988.

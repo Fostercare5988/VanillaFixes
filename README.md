@@ -2,7 +2,7 @@
 
 Makes World of Warcraft 1.12.1 run smoothly on today's PCs. No more stutter and choppy movement.
 
-This is a new version of [Hannes Mann's VanillaFixes](https://github.com/hannesmann/vanillafixes). The fix that makes the game smooth is his. This version opens the game faster, gets along better with other mods, and tells you what to do when something goes wrong.
+This is a new version of [hannesmann's VanillaFixes](https://github.com/hannesmann/vanillafixes). The fix that makes the game smooth comes from the original. This version opens the game faster, gets along better with other mods, and tells you what to do when something goes wrong.
 
 ### [Download VanillaFixes.zip](https://github.com/Fostercare5988/VanillaFixes/releases/latest/download/VanillaFixes.zip)
 
@@ -10,7 +10,7 @@ This is a new version of [Hannes Mann's VanillaFixes](https://github.com/hannesm
 
 ![Without and with VanillaFixes](docs/comparison.png)
 
-*Left: without VanillaFixes. Right: with VanillaFixes. The line at the bottom shows how evenly the game runs: flat means smooth. (Picture by Hannes Mann)*
+*Left: without VanillaFixes. Right: with VanillaFixes. The line at the bottom shows how evenly the game runs: flat means smooth. (Picture by hannesmann)*
 
 ## How to install
 
@@ -31,7 +31,6 @@ It's good to ask, because this version is new. You don't have to take our word f
 
 - **What it does:** it starts the game, gives it a precise clock, starts your mods, and removes itself from memory before you see the login screen.
 - **What it doesn't do:** it doesn't connect to the internet, and it doesn't change any settings of Windows or any of the game's own files.
-- **Who makes it:** Hannes Mann made the original. This version is by Fostercare5988, who also makes [addons for WoW 1.12.1](https://github.com/Fostercare5988/Fostercare-Addons).
 - **How to check it:** [all of the code](src) is on this page, and it's short enough to read completely. Programmers can also [check that the download was made from it](docs/TECHNICAL.md#checking-the-download). If you don't know programming, ask someone you trust who does.
 
 Only download VanillaFixes from this page.
@@ -80,7 +79,7 @@ VanillaFixes switches the game to a precise clock. It does this while the game s
 <details>
 <summary><b>Can I get banned for using it?</b></summary><br>
 
-Nobody can promise that you won't, so you use it at your own risk. VanillaFixes doesn't cheat and doesn't change how the game plays. It doesn't change any of the game's files, and it has already removed itself from memory when you see the login screen. Hannes Mann found no sign that it gets in the way of the game's anti-cheat, and this version works the same way. If you want to be sure, ask your server.
+Nobody can promise that you won't, so you use it at your own risk. VanillaFixes doesn't cheat and doesn't change how the game plays. It doesn't change any of the game's files, and it has already removed itself from memory when you see the login screen. The maker of the original, hannesmann, found no sign that it gets in the way of the game's anti-cheat, and this version works the same way. If you want to be sure, ask your server.
 
 </details>
 
@@ -194,4 +193,4 @@ Do you want DXVK to work? Update the driver of your graphics card first. If you 
 
 **For programmers and the curious:** [how it works, what changed in detail and how to build it](docs/TECHNICAL.md)
 
-VanillaFixes was made by [Hannes Mann](https://github.com/hannesmann), with help from Nolin7777, Daribon and veechs. This version is by [Fostercare5988](https://github.com/Fostercare5988). The idea behind the latest boost to the start of the game comes from [brues-code](https://github.com/brues-code/vanillafixes). It is free and open source ([MIT license](LICENSE)).
+VanillaFixes was made by [hannesmann](https://github.com/hannesmann), with help from Nolin7777, Daribon and veechs. This version is by [Fostercare5988](https://github.com/Fostercare5988). The idea behind the latest boost to the start of the game comes from [brues-code](https://github.com/brues-code/vanillafixes). It is free and open source ([MIT license](LICENSE)).

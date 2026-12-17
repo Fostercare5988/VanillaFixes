@@ -128,7 +128,7 @@ Both files write messages that start with `VanillaFixes:` to the debug output. U
 
 ## Anti-cheat
 
-VanillaFixes does not modify the game executable, permanently modify any game code, hook any Windows API functions or keep running during gameplay. Warden has a check to verify that the time functions of the game behave as expected, to detect speedhacks. Hannes Mann has [tested the original on VMaNGOS](vmangos-timing-check.png) and it passes this check. 2.1 changes the same variables, but this test has not been repeated with it.
+VanillaFixes does not modify the game executable, permanently modify any game code, hook any Windows API functions or keep running during gameplay. Warden has a check to verify that the time functions of the game behave as expected, to detect speedhacks. The original was [tested on VMaNGOS](vmangos-timing-check.png) by hannesmann, and it passes this check. 2.1 changes the same variables, but this test has not been repeated with it.
 
 Some servers check if an unchanged `WoW.exe` exists in the game directory, even if another executable is used.
 
