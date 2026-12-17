@@ -12,8 +12,11 @@ __declspec(dllexport) DWORD Load(void) {
 }
 
 BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD reason, LPVOID pReserved) {
-#ifdef BROKEN_MOD
+#if defined(BROKEN_MOD)
 	return FALSE;
+#elif defined(HANGING_MOD)
+	Sleep(INFINITE);
+	return TRUE;
 #else
 	// UnitXP does the same thing. It should have no effect, because VfPatcher.dll has already selected a better mode.
 	if(reason == DLL_PROCESS_ATTACH) {

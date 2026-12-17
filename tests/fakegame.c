@@ -14,13 +14,19 @@ LONGLONG g_timerTicksPerSecond = 1000000000;
 double g_timerToMilliseconds = 1.0;
 double g_timerOffset = 0.0;
 LONGLONG g_cpuFrequency;
+int g_processorCount = 1;
+BYTE g_apicIds[1];
+char g_threadName[] = "";
 
-// Set if one of the original functions was called, which means that it wasn't replaced
+// Set if original code was executed, which means that it wasn't replaced or skipped
 volatile BOOL g_originalTimeKeeperCalled;
 volatile BOOL g_originalFrequencyCalled;
+volatile BOOL g_originalProcessorLoopCalled;
 
 DWORD WINAPI TimeKeeper(LPVOID lpParameter);
 LONGLONG GetCPUFrequency(void);
+void CheckProcessors(void);
+extern BYTE ProcessorLoop[];
 DWORD OsGetAsyncTimeMs(void);
 
 // Contains the instructions that are matched by the signatures in memory.c
@@ -46,6 +52,36 @@ __asm__(
 	"	movl _g_cpuFrequency+4, %edx\n"
 	"	ret\n"
 	"1:	xorl %edx, %edx\n"
+	"	ret\n"
+
+	".globl _CheckProcessors\n"
+	".globl _ProcessorLoop\n"
+	"_CheckProcessors:\n"
+	"	pushl %ebp\n"
+	"	movl %esp, %ebp\n"
+	"	subl $12, %esp\n"
+	"	pushl %ebx\n"
+	"	pushl %esi\n"
+	"	xorl %esi, %esi\n"
+	"	cmpl %esi, _g_processorCount\n"
+	"_ProcessorLoop:\n"
+	"	jle 1f\n"
+#ifdef OLD_CLIENT
+	"	nop\n" // The signature doesn't match
+#endif
+	"	movl __imp__Sleep@4, %ebx\n"
+	"	pushl $_g_threadName\n"
+	"	pushl $0\n"
+	"	leal -12(%ebp), %eax\n"
+	"	pushl %eax\n"
+	"	pushl %esi\n"
+	"	pushl $_TimeKeeper@4\n" // Any function will do
+	"	movb $0xff, _g_apicIds(%esi)\n"
+	"	call _OriginalProcessorLoop\n"
+	"1:	leal -20(%ebp), %esp\n"
+	"	popl %esi\n"
+	"	popl %ebx\n"
+	"	leave\n"
 	"	ret\n"
 
 	".globl _OsGetAsyncTimeMs\n"
@@ -97,6 +133,10 @@ __attribute__((used)) void OriginalTimeKeeper(void) {
 __attribute__((used)) DWORD OriginalQueryFrequency(void) {
 	g_originalFrequencyCalled = TRUE;
 	return 0;
+}
+
+__attribute__((used)) void OriginalProcessorLoop(void) {
+	g_originalProcessorLoopCalled = TRUE;
 }
 
 __attribute__((used)) LONGLONG OsGetAsyncTime(void) {
@@ -187,7 +227,7 @@ static void CheckMod(void) {
 	}
 }
 
-// Check if the first instructions of both functions are the same as above
+// Check if the first instructions are the same as above
 static BOOL IsTimeKeeperRestored(void) {
 	PBYTE pCode = (PBYTE)TimeKeeper;
 	return pCode[0] == 0x8B && pCode[1] == 0x0D && *(PVOID*)(pCode + 2) == &g_timeManager;
@@ -196,6 +236,10 @@ static BOOL IsTimeKeeperRestored(void) {
 static BOOL IsGetCPUFrequencyRestored(void) {
 	PBYTE pCode = (PBYTE)GetCPUFrequency;
 	return pCode[0] == 0xE8 && pCode + 5 + *(LONG*)(pCode + 1) == (PBYTE)OriginalQueryFrequency;
+}
+
+static BOOL IsProcessorLoopRestored(void) {
+	return ProcessorLoop[0] == 0x7E;
 }
 
 static VOID CALLBACK ResumeTimeKeeper(PVOID pThread, BOOLEAN timerFired) {
@@ -211,6 +255,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pArgs, i
 	// Same order as in the game: Create OsTimeManager (including the thread), then get the CPU frequency
 	static DWORD timeManager;
 	g_timeManager = &timeManager;
+	CheckProcessors();
 	HANDLE hTimeKeeper = CreateThread(NULL, 0, TimeKeeper, NULL, slowTimeKeeper ? CREATE_SUSPENDED : 0, NULL);
 	if(slowTimeKeeper) {
 		// Resume the thread when the main thread is already waiting
@@ -224,9 +269,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pArgs, i
 	CHECK(!GetModuleHandle(L"VfPatcher.dll"));
 	CHECK(IsTimeKeeperRestored());
 	CHECK(IsGetCPUFrequencyRestored());
+	CHECK(IsProcessorLoopRestored());
 	CHECK(WaitForSingleObject(hTimeKeeper, 0) == WAIT_OBJECT_0);
 	CHECK(!g_originalTimeKeeperCalled);
 	CHECK(!g_originalFrequencyCalled);
+#ifdef OLD_CLIENT
+	CHECK(g_originalProcessorLoopCalled);
+#else
+	CHECK(!g_originalProcessorLoopCalled);
+#endif
 	CHECK((int)(OsGetAsyncTimeMs() - timeBefore) >= 0);
 	CheckMod();
 

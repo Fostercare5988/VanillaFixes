@@ -108,7 +108,7 @@ static void TestCalibration(void) {
 
 	double ppm = ((double)first / (double)second - 1.0) * 1000000.0;
 	wprintf(L"  %I64d Hz after %.0f ms, %I64d Hz after 1 s (difference %.2f ppm)\n", first, waitMs, second, ppm);
-	CHECK(ppm > -20.0 && ppm < 20.0);
+	CHECK(ppm > -5.0 && ppm < 5.0);
 }
 
 static void TestList(void) {
@@ -352,8 +352,10 @@ static void TestLauncher(LPCWSTR pVanillaFixesDirectory, LPCWSTR pHelperDirector
 		{ pVanillaFixesDirectory, L"VanillaFixes.exe" },
 		{ pVanillaFixesDirectory, L"VfPatcher.dll" },
 		{ pHelperDirectory, L"WoW.exe" },
+		{ pHelperDirectory, L"WoW_old.exe" },
 		{ pHelperDirectory, L"testmod.dll" },
-		{ pHelperDirectory, L"brokenmod.dll" }
+		{ pHelperDirectory, L"brokenmod.dll" },
+		{ pHelperDirectory, L"hangingmod.dll" }
 	};
 	for(int i = 0; i < (int)ARRAYSIZE(files); i++) {
 		WCHAR source[MAX_PATH];
@@ -370,6 +372,10 @@ static void TestLauncher(LPCWSTR pVanillaFixesDirectory, LPCWSTR pHelperDirector
 	wprintf(L"Launch a different executable\n");
 	CopyFile(TestPath(L"WoW.exe"), TestPath(L"WoW tweaked.exe"), FALSE);
 	WaitForLauncher(StartLauncher(L"\"WoW tweaked.exe\" -test"), 0);
+	WaitForGame(L"-test");
+
+	wprintf(L"Launch a version of the game without the optional signature\n");
+	WaitForLauncher(StartLauncher(L"WoW_old.exe -test"), 0);
 	WaitForGame(L"-test");
 
 	wprintf(L"Launch the game 60 times, the DLL must be unloaded safely every time\n");
@@ -404,6 +410,15 @@ static void TestLauncher(LPCWSTR pVanillaFixesDirectory, LPCWSTR pHelperDirector
 	ClickDialog(hLauncher, L"brokenmod.dll could not be loaded", ONLY_OK);
 	WaitForLauncher(hLauncher, 1);
 	CHECK(!WasGameStarted());
+
+	wprintf(L"DLL that never finishes loading (30 seconds)\n");
+	WriteTestFile(L"dlls.txt", "hangingmod.dll\r\n");
+	hLauncher = StartLauncher(L"");
+	ClickDialog(hLauncher, L"hangingmod.dll", IDOK);
+	Sleep(25000);
+	ClickDialog(hLauncher, L"hangingmod.dll took too long to load", ONLY_OK);
+	WaitForLauncher(hLauncher, 1);
+	CHECK(!WasGameStarted());
 	DeleteFile(TestPath(L"dlls.txt"));
 
 	wprintf(L"Incompatible or missing files\n");
@@ -427,7 +442,26 @@ static void TestLauncher(LPCWSTR pVanillaFixesDirectory, LPCWSTR pHelperDirector
 		WaitForGame(L"-quick");
 	}
 
-	// The game should be paused until the user has made a decision
+	// The game should start after 3 seconds if there is still no result, no matter if there will be one later
+	LPCWSTR slow[] = { L"slow", L"hang" };
+	for(int i = 0; i < (int)ARRAYSIZE(slow); i++) {
+		SetEnvironmentVariable(L"VF_TEST_DXVK", slow[i]);
+		hLauncher = StartLauncher(L"-quick");
+		WaitForGame(L"-quick");
+		CHECK(WaitForSingleObject(hLauncher, 0) == WAIT_TIMEOUT);
+		WaitForLauncher(hLauncher, 0);
+	}
+
+	// The game should be paused if the result arrives after it has started
+	SetEnvironmentVariable(L"VF_TEST_DXVK", L"slownull");
+	hLauncher = StartLauncher(L"-quick -slowstart");
+	Sleep(5000);
+	CHECK(!WasGameStarted());
+	ClickDialog(hLauncher, L"Direct3DCreate9 failed", IDNO);
+	WaitForLauncher(hLauncher, 0);
+	WaitForGame(L"-quick -slowstart");
+
+	// The game should not start until the user has made a decision
 	SetEnvironmentVariable(L"VF_TEST_DXVK", L"null");
 	hLauncher = StartLauncher(L"-quick -slowstart");
 	Sleep(3000);

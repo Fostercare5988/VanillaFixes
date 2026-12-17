@@ -1,0 +1,14 @@
+# VanillaFixes starts the mods in this list together with the game.
+#
+# - Every mod has its own line, with the name of its file.
+# - A mod that is not in your World of Warcraft folder is skipped.
+# - To switch a mod off, put a # in front of its name.
+
+SuperWoWhook.dll
+ClassicAPI.dll
+nampower.dll
+UnitXP_SP3.dll
+VanillaMultiMonitorFix.dll
+
+# Add your other mods below this line:
+

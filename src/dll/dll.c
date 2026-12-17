@@ -10,10 +10,12 @@
 // VfPatcher.dll is loaded before any game code has been executed and removes itself before the login screen appears:
 //
 // 1. DllMain searches for the game's timer functions and replaces TimeKeeper and GetCPUFrequency.
-// 2. The game creates a thread for TimeKeeper. The original function would stay active in the background and adjust the
+// 2. The game calls CheckProcessors, which would wait about 20 ms for every logical processor. Nothing uses the result, so
+//    the loop in this function is skipped.
+// 3. The game creates a thread for TimeKeeper. The original function would stay active in the background and adjust the
 //    timer during gameplay. Our replacement returns immediately.
-// 3. The game calls GetCPUFrequency on the main thread. Our replacement configures the timer, initializes other mods,
-//    restores the original functions and unloads the DLL.
+// 4. The game calls GetCPUFrequency on the main thread. Our replacement configures the timer, initializes other mods,
+//    restores the original code and unloads the DLL.
 
 // Functions and variables that are used by assembly code must be marked to prevent the compiler from removing them ("used")
 // or warning about them ("unused")
@@ -38,13 +40,15 @@ static volatile HANDLE g_hTimeKeeperThread;
 // Size of a JMP instruction with a relative address
 #define JMP_SIZE 5
 
+// Code of the game that has been changed, and what was there before
 typedef struct {
 	PBYTE pTarget;
 	BYTE originalCode[JMP_SIZE];
-} VF_HOOK, *PVF_HOOK;
+} VF_PATCH, *PVF_PATCH;
 
-static VF_HOOK g_timeKeeperHook;
-static VF_HOOK g_getCPUFrequencyHook;
+static VF_PATCH g_timeKeeperPatch;
+static VF_PATCH g_getCPUFrequencyPatch;
+static VF_PATCH g_processorLoopPatch;
 
 static BOOL WriteCode(PBYTE pTarget, const BYTE* pCode) {
 	DWORD oldProtect;
@@ -59,26 +63,44 @@ static BOOL WriteCode(PBYTE pTarget, const BYTE* pCode) {
 	return TRUE;
 }
 
-// Redirect a function. No other thread can be executing it, and the original can't be called until the hook is removed.
-static BOOL InstallHook(PVF_HOOK pHook, PBYTE pTarget, PVOID pReplacement) {
-	BYTE jmp[JMP_SIZE] = { 0xE9 };
-	LONG distance = (LONG)((PBYTE)pReplacement - (pTarget + JMP_SIZE));
-	CopyMemory(&jmp[1], &distance, sizeof(distance));
-
-	CopyMemory(pHook->originalCode, pTarget, JMP_SIZE);
-	if(!WriteCode(pTarget, jmp)) {
+// Change the code of the game until RemovePatches is called. No other thread can be executing it.
+static BOOL InstallPatch(PVF_PATCH pPatch, PBYTE pTarget, const BYTE* pCode) {
+	CopyMemory(pPatch->originalCode, pTarget, JMP_SIZE);
+	if(!WriteCode(pTarget, pCode)) {
 		return FALSE;
 	}
 
-	pHook->pTarget = pTarget;
+	pPatch->pTarget = pTarget;
 	return TRUE;
 }
 
-static void RemoveHook(PVF_HOOK pHook) {
-	if(pHook->pTarget) {
-		WriteCode(pHook->pTarget, pHook->originalCode);
-		pHook->pTarget = NULL;
+// Redirect a function. The original can't be called until RemovePatches is called.
+static BOOL InstallHook(PVF_PATCH pPatch, PBYTE pTarget, PVOID pReplacement) {
+	BYTE jmp[JMP_SIZE] = { 0xE9 };
+	LONG distance = (LONG)((PBYTE)pReplacement - (pTarget + JMP_SIZE));
+	CopyMemory(&jmp[1], &distance, sizeof(distance));
+	return InstallPatch(pPatch, pTarget, jmp);
+}
+
+// Change a conditional jump (Jcc with a distance of 1 byte) so that it's always taken
+static BOOL InstallUnconditionalJump(PVF_PATCH pPatch, PBYTE pTarget) {
+	BYTE code[JMP_SIZE];
+	CopyMemory(code, pTarget, JMP_SIZE);
+	code[0] = 0xEB;
+	return InstallPatch(pPatch, pTarget, code);
+}
+
+static void RemovePatch(PVF_PATCH pPatch) {
+	if(pPatch->pTarget) {
+		WriteCode(pPatch->pTarget, pPatch->originalCode);
+		pPatch->pTarget = NULL;
 	}
+}
+
+static void RemovePatches(void) {
+	RemovePatch(&g_timeKeeperPatch);
+	RemovePatch(&g_getCPUFrequencyPatch);
+	RemovePatch(&g_processorLoopPatch);
 }
 
 // Replaces OsTimeManager::TimeKeeper
@@ -156,10 +178,7 @@ static USED_BY_ASM PBYTE VfMain(void) {
 	CloseHandle(g_hTimeKeeperThread);
 
 	ConfigureTimer();
-
-	RemoveHook(&g_timeKeeperHook);
-	RemoveHook(&g_getCPUFrequencyHook);
-
+	RemovePatches();
 	InitAdditionalDLLs();
 
 	DebugOutputF(L"Done! Unloading from process %lu...", GetCurrentProcessId());
@@ -209,13 +228,17 @@ static BOOL Attach(void) {
 	// Only the first attempt to change this setting is successful, and there are other mods that use a less suitable mode
 	EnableDPIAwareness();
 
-	// During startup the game calls Sleep(10) twice for every logical processor, to find out which of them share a core.
-	// This takes 2 * 15.6 ms per processor unless the timer resolution has been increased.
 	IncreaseTimerResolution();
 	DisablePowerThrottling();
 
-	return InstallHook(&g_timeKeeperHook, g_addresses.pTimeKeeper, &VfTimeKeeper) &&
-		InstallHook(&g_getCPUFrequencyHook, g_addresses.pGetCPUFrequency, &VfGetCPUFrequency);
+	// CheckProcessors creates a thread on every logical processor to find out which of them share a core, and calls Sleep(10)
+	// twice each time. Leave the loop before it has started, as if there were no processors.
+	if(g_addresses.pProcessorLoop) {
+		InstallUnconditionalJump(&g_processorLoopPatch, g_addresses.pProcessorLoop);
+	}
+
+	return InstallHook(&g_timeKeeperPatch, g_addresses.pTimeKeeper, &VfTimeKeeper) &&
+		InstallHook(&g_getCPUFrequencyPatch, g_addresses.pGetCPUFrequency, &VfGetCPUFrequency);
 }
 
 BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD reason, LPVOID pReserved) {
@@ -227,8 +250,7 @@ BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD reason, LPVOID pReserved) {
 
 	// Don't leave anything behind if the DLL is unloaded early. There is no need to clean up if the process is exiting.
 	if(reason == DLL_PROCESS_DETACH && !pReserved) {
-		RemoveHook(&g_timeKeeperHook);
-		RemoveHook(&g_getCPUFrequencyHook);
+		RemovePatches();
 	}
 
 	return TRUE;

@@ -6,6 +6,8 @@ This is a new version of [Hannes Mann's VanillaFixes](https://github.com/hannesm
 
 ### [Download VanillaFixes.zip](https://github.com/Fostercare5988/VanillaFixes/releases/latest/download/VanillaFixes.zip)
 
+**Made for Windows 11 and game version 1.12.1.** That is what we test every version with. It should also work on Windows 10, but we haven't tested that yet. If you try it, [tell us how it went](https://github.com/Fostercare5988/VanillaFixes/issues).
+
 ![Without and with VanillaFixes](docs/comparison.png)
 
 *Left: without VanillaFixes. Right: with VanillaFixes. The line at the bottom shows how evenly the game runs: flat means smooth. (Picture by Hannes Mann)*
@@ -25,9 +27,9 @@ That's all. There is nothing to set up.
 
 ## What is new compared with the original?
 
-| | Original (1.5.3) | This version (2.0) |
+| | Original (1.5.3) | This version (2.1) |
 |---|---|---|
-| **Opening the game** | Waits half a second to measure your PC's speed | Measures it while the game loads, so the game opens about half a second sooner |
+| **Opening the game** | On our test PC, the window appears after 1.3 seconds | It appears after 0.3 seconds. VanillaFixes measures your PC's speed while the game loads, and skips a slow check that the game doesn't need |
 | **Game minimized or behind another window** (Windows 11) | Can run less evenly | Keeps running evenly |
 | **Together with other mods** | Some mods can disturb the fix by accident | The fix stays on |
 | **Two screens with different scaling** | Some mods make the picture blurry | Stays sharp |
@@ -43,8 +45,8 @@ That's all. There is nothing to set up.
 Some mods are a file that ends in `.dll`, such as SuperWoW, nampower or UnitXP. VanillaFixes can start them together with the game:
 
 1. Put the mod's `.dll` file in your World of Warcraft folder.
-2. Open the file `dlls.txt` in that folder. Is there none? Open **Notepad**, click **File**, **Save as**, go to your World of Warcraft folder and save it as `dlls.txt`.
-3. Type the name of the mod's file on its own line, for example `SuperWoWhook.dll`, and save.
+2. Open the file `dlls.txt` in that folder. Is there none? Right-click **[this ready-made dlls.txt](https://github.com/Fostercare5988/VanillaFixes/raw/main/docs/dlls.txt)**, choose **Save link as**, and save it in your World of Warcraft folder. It already lists SuperWoW, ClassicAPI, nampower, UnitXP and VanillaMultiMonitorFix. The ones you don't have are skipped.
+3. Is your mod missing from the list? Type the name of its file on a new line, for example `NameOfTheMod.dll`, and save.
 4. Start the game with VanillaFixes. It shows you the list of mods: click **OK**. It only asks again when the list has changed.
 
 ![VanillaFixes shows the list of mods](docs/messagebox-dlls.png)
@@ -67,16 +69,21 @@ VanillaFixes switches the game to a precise clock. It does this while the game s
 <details>
 <summary><b>Can I get banned for using it?</b></summary><br>
 
-Nobody can promise that you won't, so you use it at your own risk. VanillaFixes doesn't cheat and doesn't change how the game plays. Hannes Mann found no sign that it gets in the way of the game's anti-cheat, and this version works the same way. If you want to be sure, ask your server.
+Nobody can promise that you won't, so you use it at your own risk. VanillaFixes doesn't cheat and doesn't change how the game plays. It doesn't change any of the game's files, and it has already removed itself from memory when you see the login screen. Hannes Mann found no sign that it gets in the way of the game's anti-cheat, and this version works the same way. If you want to be sure, ask your server.
 
 </details>
 
 <details>
-<summary><b>Does it work with my version of the game?</b></summary><br>
+<summary><b>Does it work with my PC and my version of the game?</b></summary><br>
 
-It is made for 1.12.1 and older versions down to 1.6.1. This version has been tested with 1.12.1 on Windows 11.
-
-It does not work with The Burning Crusade, Wrath of the Lich King or Blizzard's own WoW Classic.
+| | Does it work? |
+|---|---|
+| **Windows 11** | Yes |
+| **Windows 10** | It should, but we haven't tested it |
+| **Older Windows, Linux, Steam Deck** | It might, but we haven't tested it |
+| **Game version 1.12.1** | Yes |
+| **Game versions 1.6.1 to 1.12.0** | They should, but we haven't tested them |
+| **The Burning Crusade, Wrath of the Lich King, Blizzard's own WoW Classic** | No |
 
 </details>
 
@@ -146,6 +153,7 @@ Only download VanillaFixes from this page. If your antivirus has removed a file,
 | **VfPatcher.dll not found** | This file is missing. Copy it to your World of Warcraft folder again. If it disappears, your antivirus has probably removed it. |
 | **VfPatcher.dll could not be loaded** | Your version of the game is not supported. VanillaFixes needs 1.12.1, or an older version down to 1.6.1. |
 | **[name of a mod] could not be loaded** | This mod is damaged or not made for your version of the game. Download it again, or put a `#` in front of its name in `dlls.txt` to play without it. |
+| **[name of a file] took too long to load** | Start the game again. If it keeps happening, your antivirus may be holding the file back: tell it to allow this file. If it's a mod, you can also put a `#` in front of its name in `dlls.txt` to play without it. |
 | **[name of a mod] was not loaded properly** or **...was not loaded by the launcher** | The mod itself has a problem. Look for a newer version of it, or put a `#` in front of its name in `dlls.txt`. |
 | **...access to the game was denied** | Your antivirus has probably stopped VanillaFixes. Tell it to allow VanillaFixes. |
 | **...could not be started** | Right-click `WoW.exe`, choose **Properties**, open the **Compatibility** tab, and untick **Run this program in compatibility mode** and **Run this program as an administrator**. |
@@ -175,4 +183,4 @@ Do you want DXVK to work? Update the driver of your graphics card first. If you 
 
 **For programmers and the curious:** [how it works, what changed in detail and how to build it](docs/TECHNICAL.md)
 
-VanillaFixes was made by [Hannes Mann](https://github.com/hannesmann), with help from Nolin7777, Daribon and veechs. This version is by [Fostercare5988](https://github.com/Fostercare5988). It is free and open source ([MIT license](LICENSE)).
+VanillaFixes was made by [Hannes Mann](https://github.com/hannesmann), with help from Nolin7777, Daribon and veechs. This version is by [Fostercare5988](https://github.com/Fostercare5988). The idea for the latest boost to the start of the game comes from [brues-code](https://github.com/brues-code/vanillafixes). It is free and open source ([MIT license](LICENSE)).

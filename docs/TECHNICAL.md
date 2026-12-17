@@ -15,7 +15,7 @@ Addresses in this document are for the 1.12.1 client (build 5875).
 
 ## The problem
 
-The game reads the time with `OsGetAsyncTimeMs` (0x0042b790), which supports two sources:
+The game reads the time with `OsGetAsyncTimeMs` (0x0042b790). It returns `counter * scale + offset` in milliseconds, and there are two sources for the counter:
 
 - `GetTickCount`, which is updated 64 times per second (every 15.6 ms).
 - The timestamp counter of the processor (`RDTSC`), which is accurate to a fraction of a microsecond.
@@ -29,46 +29,51 @@ Processors made since about 2007 have an invariant timestamp counter, which runs
 ### Launcher (`VanillaFixes.exe`)
 
 1. Reads the command line and `dlls.txt`, and shows a reminder if the list of mods has changed.
-2. Creates the game process in a suspended state.
-3. Loads `VfPatcher.dll` into it, followed by the mods in `dlls.txt`, with `CreateRemoteThread` and `LoadLibraryW`.
-4. Resumes the game.
-5. If the game directory contains `d3d9.dll`, runs a copy of itself with `-selftest` to see if DXVK works. The game doesn't wait for the result.
+2. If the game directory contains `d3d9.dll`, runs a copy of itself with `-selftest` in the background to see if DXVK works.
+3. Creates the game process in a suspended state.
+4. Loads `VfPatcher.dll` into it, followed by the mods in `dlls.txt`, with `CreateRemoteThread` and `LoadLibraryW`.
+5. Waits for the result of the self-test and resumes the game. The result is usually available by then. If there is still none after 3 seconds, the game is resumed anyway, and paused again if the self-test fails later.
 
 ### DLL (`VfPatcher.dll`)
 
-1. `DllMain` searches the code of the game for six signatures to find the addresses of two functions and four variables. It takes a first sample of the timestamp counter and the performance counter, enables DPI awareness, requests a timer resolution of 0.5 ms, turns off power throttling, and writes a 5 byte `JMP` to the start of `OsTimeManager::TimeKeeper` and `GetCPUFrequency`.
+1. `DllMain` searches the code of the game for seven signatures to find the addresses of three functions and four variables. It takes a first sample of the timestamp counter and the performance counter, enables DPI awareness, requests a timer resolution of 0.5 ms, turns off power throttling, and writes a 5 byte `JMP` to the start of `OsTimeManager::TimeKeeper` and `GetCPUFrequency`. It also changes the first conditional jump in `CheckProcessors`, so that [a loop](#startup) is skipped. This signature is optional.
 2. The game starts a thread for `TimeKeeper`. The original function would stay active and adjust the timer during gameplay. The replacement returns immediately.
 3. The game calls `GetCPUFrequency` on the main thread. The replacement:
    - waits for the `TimeKeeper` thread to exit;
-   - takes a second sample and calculates the frequency of the timestamp counter. The samples must be at least 100 ms apart. The game normally needs longer than that to get here, so there is nothing to wait for;
+   - takes a second sample and calculates the frequency of the timestamp counter. The samples must be at least 100 ms apart, which limits the error to less than 1 ppm (4 ms per hour);
    - writes the frequency, scale and offset to the variables of the game. The time continues from the current value of `GetTickCount`;
-   - restores the original code of both functions;
+   - restores the original code of all three functions;
    - calls the `Load` function of every mod that exports one;
    - jumps to `FreeLibrary`, with a return address inside the original `GetCPUFrequency`.
+
+`GetCPUFrequency` has to be replaced because it depends on `TimeKeeper`. The original function asks Windows for the frequency with `CallNtPowerInformation`, but its buffer only has room for four logical processors. If there are more, the call fails, and the game repeats `Sleep(500)` until `TimeKeeper` has measured the frequency. Without `TimeKeeper` it would wait forever. Together with the [processor check](#startup), this is also why the game starts slowly without VanillaFixes. (Thanks to [brues-code](https://github.com/brues-code/vanillafixes) for finding this out.)
 
 All of this happens before the login screen appears. The DLL is not in memory anymore when you see it, and the code of the game is the same as before. Only the variables, the timer resolution and the process settings remain. They belong to the game process and disappear with it. Nothing is installed, and no settings of Windows are changed.
 
 ## What changed since 1.5.3
 
-VanillaFixes 2.0 is based on commit [`a4c42e6`](https://github.com/hannesmann/vanillafixes/commit/a4c42e6) of the original, which is version 1.5.3. The signatures and the idea of the fix are the same. Most of the code around it was rewritten.
+This version is based on commit [`a4c42e6`](https://github.com/hannesmann/vanillafixes/commit/a4c42e6) of the original, which is version 1.5.3. The signatures and the idea of the fix are the same. Most of the code around it was rewritten.
 
 #### Startup
 
-- **No fixed waiting time.** 1.5.3 measured the frequency between two samples with `Sleep(500)` in between. 2.0 uses the time that passes anyway while the game is loading.
-- **Higher timer resolution from the beginning.** If the processor has more than one core, the game calls `Sleep(10)` once or twice for every logical processor (0x004299b0). With the default resolution of Windows, every call takes 15.6 ms instead of 10 ms. 1.5.3 only increased the resolution after this had finished.
+- **No fixed waiting time.** 1.5.3 measured the frequency between two samples with `Sleep(500)` in between. 2.1 uses the time that passes anyway while the game is loading.
+- **No processor check.** If the processor has more than one core, the game wants to know which logical processors share a core (`CheckProcessors`, 0x004299b0). For every one of them it creates a suspended thread, calls `Sleep(10)`, resumes the thread, and calls `Sleep(10)` again until the thread has stored its APIC ID. This takes at least 20 ms per logical processor, or 31 ms with the default timer resolution of Windows. The IDs are never used: they can only be read with a function that nothing calls (0x00429850). 2.1 changes the `JLE` at the start of the loop (0x004299cc) to a `JMP`, so the function returns immediately.
+
+  The idea comes from [brues-code's version](https://github.com/brues-code/vanillafixes), which makes both waits shorter.
+- **Higher timer resolution from the beginning.** This helps if the signature of the loop isn't found, because `Sleep(10)` takes 10 ms instead of 15.6 ms. 1.5.3 only increased the resolution after the loop had finished.
 
 #### Timer
 
-- **Power throttling (Windows 11).** 1.5.3 turned off `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION` and `PROCESS_POWER_THROTTLING_EXECUTION_SPEED` in two calls to `SetProcessInformation`. Each call replaces the previous one, so only the second one had an effect, and Windows could ignore the timer resolution while the window was minimized or covered. 2.0 turns off both in one call.
-- **Mods that use `timeBeginPeriod`.** The resolution is shared by the whole process. 1.5.3 only called `NtSetTimerResolution`, and its request was lost when a mod called `timeBeginPeriod` followed by `timeEndPeriod`. 2.0 also keeps a request from `timeBeginPeriod` open.
-- **Calibration.** Every sample is the best of 16 attempts, so it doesn't matter if the thread is interrupted. In 25 launches the measured frequency varied by 0.3 ppm.
+- **Power throttling (Windows 11).** 1.5.3 turned off `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION` and `PROCESS_POWER_THROTTLING_EXECUTION_SPEED` in two calls to `SetProcessInformation`. Each call replaces the previous one, so only the second one had an effect, and Windows could ignore the timer resolution while the window was minimized or covered. 2.1 turns off both in one call.
+- **Mods that use `timeBeginPeriod`.** The resolution is shared by the whole process. 1.5.3 only called `NtSetTimerResolution`, and its request was lost when a mod called `timeBeginPeriod` followed by `timeEndPeriod`. 2.1 also keeps a request from `timeBeginPeriod` open.
+- **Calibration.** Every sample is the best of 16 attempts, so it doesn't matter if the thread is interrupted. In two series of 7 and 6 launches, the measured frequency varied by 1.3 and 0.8 ppm.
 
 #### Mods
 
 - **DPI awareness** is set before any mod is loaded. Only the first attempt in a process is successful. UnitXP SP3 calls `SetProcessDPIAware` in `DllMain`, which is less suitable if there are monitors with different scaling, and used to win.
 - **`Load` functions** are called when the timer has been configured and the original code of the game has been restored.
 - **`dlls.txt`** can contain quotes, tabs, spaces before a file name and a byte order mark. Duplicates are ignored.
-- A DLL has 30 seconds to load instead of 10.
+- A DLL has 30 seconds to load instead of 10, and there is a separate message if this isn't enough.
 
 #### Launcher
 
@@ -78,17 +83,17 @@ VanillaFixes 2.0 is based on commit [`a4c42e6`](https://github.com/hannesmann/va
 
 #### DXVK self-test
 
-- If the test fails, the game is paused while the message is open. 1.5.3 showed the message while the game was crashing.
+- The test starts before the game does, and the game waits for the result (3 seconds at most). 1.5.3 started the test after the game and showed the message while the game was crashing.
 - **Yes** terminates the game, renames `d3d9.dll` to `d3d9.dll.disabled` and starts over with the same arguments. **No** (the default) resumes the game.
 - The result is known before anything is unloaded, so a driver or overlay that crashes when it is unloaded doesn't cause a false alarm.
 
 #### Unloading
 
-- In 1.5.3, the `TimeKeeper` thread unloaded the DLL after the main thread had set a flag. The main thread could still be executing the last instructions of the DLL at that moment. In 2.0 the main thread unloads the DLL itself and continues in the code of the game, which makes this impossible.
+- In 1.5.3, the `TimeKeeper` thread unloaded the DLL after the main thread had set a flag. The main thread could still be executing the last instructions of the DLL at that moment. In 2.1 the main thread unloads the DLL itself and continues in the code of the game, which makes this impossible.
 
 #### Size
 
-| | 1.5.3 | 2.0 |
+| | 1.5.3 | 2.1 |
 |---|---|---|
 | `VanillaFixes.exe` | 88,576 bytes | 46,592 bytes |
 | `VfPatcher.dll` | 72,704 bytes | 9,216 bytes |
@@ -110,7 +115,7 @@ An argument that ends with `.exe` is the game. The default is `WoW.exe`. The exi
 - One path per line, in the order in which the files should be loaded. Relative paths start in the directory of `dlls.txt`.
 - Lines that start with `#` and files that don't exist are ignored.
 - The file is expected next to `VanillaFixes.exe`, or else next to the executable of the game. The encoding is UTF-8.
-- A mod can export `DWORD Load(void)`. It is called on the main thread, after the timer has been configured. Any value other than 0 is shown as an error.
+- A mod can export `DWORD Load(void)`. It is called on the main thread of the game, when all mods in the list have been loaded and the timer has been configured. It is not called from `DllMain`, so it can do things that are not allowed there, such as loading other DLLs. Any value other than 0 is shown as an error.
 - The list that was accepted by the user is saved in `dlls.txt.cache`.
 
 #### Other launchers
@@ -123,7 +128,7 @@ Both files write messages that start with `VanillaFixes:` to the debug output. U
 
 ## Anti-cheat
 
-VanillaFixes does not modify the game executable, permanently modify any game code, hook any Windows API functions or keep running during gameplay. Warden has a check to verify that the time functions of the game behave as expected, to detect speedhacks. Hannes Mann has [tested the original on VMaNGOS](vmangos-timing-check.png) and it passes this check. 2.0 changes the same variables, but this test has not been repeated with it.
+VanillaFixes does not modify the game executable, permanently modify any game code, hook any Windows API functions or keep running during gameplay. Warden has a check to verify that the time functions of the game behave as expected, to detect speedhacks. Hannes Mann has [tested the original on VMaNGOS](vmangos-timing-check.png) and it passes this check. 2.1 changes the same variables, but this test has not been repeated with it.
 
 Some servers check if an unchanged `WoW.exe` exists in the game directory, even if another executable is used.
 
@@ -134,17 +139,14 @@ VanillaFixes can be built with MSVC or MinGW. [CMake](https://cmake.org) and a r
 To build with Ninja, open the x86 VS Native Tools command prompt and run the following commands in the project directory:
 
 ```
-mkdir build
-cd build
-
-cmake -G Ninja ..
-ninja
+cmake -G Ninja -B build
+cmake --build build
 ```
 
-To use a 32-bit MinGW compiler such as [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw) instead, replace the `cmake` command. The Windows SDK is already included in this case.
+To use a 32-bit MinGW compiler such as [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw) instead, replace the first command. The Windows SDK is already included in this case.
 
 ```
-cmake -G Ninja -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DCMAKE_RC_COMPILER=i686-w64-mingw32-windres ..
+cmake -G Ninja -B build -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DCMAKE_RC_COMPILER=i686-w64-mingw32-windres
 ```
 
 `VanillaFixes.exe` and `VfPatcher.dll` will be created in the `bin` directory.
@@ -158,25 +160,27 @@ cmake -G Ninja -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DCMAKE_RC_COMPILER=i686-
 
 ## Tests
 
-Add `-DBUILD_TESTS=ON` to the `cmake` command (MinGW only) and run `ctest` after compiling. You don't need a game client: the tests launch a small program that imitates the startup code of the game, together with a fake mod and a fake `d3d9.dll`. They cover the signature search, the calibration, `dlls.txt`, the command line, the most common error messages and 60 launches in a row.
+Add `-DBUILD_TESTS=ON` to the first command (MinGW only) and run `ctest` in the `build` directory after compiling. You don't need a game client: the tests launch a small program that imitates the startup code of the game, together with a fake mod and a fake `d3d9.dll`. They cover the signature search, the calibration, `dlls.txt`, the command line, the most common error messages, a DXVK self-test that is slow or never finishes, and 60 launches in a row.
 
 Message boxes will open and close on their own while the tests are running.
 
 ## Measurements, and what has not been tested
 
-Time until the window of the game appears (Ryzen 7 8845HS, Windows 11, 1.12.1 with DXVK). Every version was measured in two series of 6 launches, the numbers are the median:
+Time until the window of the game appears (Ryzen 7 8845HS with 16 logical processors, Windows 11, 1.12.1 with DXVK). The numbers are the median:
 
-| | Without VanillaFixes | 1.5.3 | 2.0 |
+| | Without VanillaFixes | 1.5.3 | 2.1 |
 |---|---|---|---|
-| No other mods | 1.28 s | 1.30 s | 0.60 s |
-| SuperWoW, ClassicAPI, nampower, UnitXP SP3, AuctionQueryThrottle | | 1.15 s | 0.67 s |
+| No other mods | 1.28 s | 1.30 s | 0.33 s |
+| SuperWoW, ClassicAPI, nampower, UnitXP SP3, AuctionQueryThrottle | | 1.15 s | 0.37 s |
 
-1.5.3 was built from source with the same compiler (LLVM-MinGW). With the mods in the second row, 2.0 started and exited without problems in 25 of 25 launches.
+1.5.3 was built from source with the same compiler (LLVM-MinGW). The first two columns were measured in two series of 6 launches, and 2.1 a day later in a series of 3 launches. 2.0 was part of both measurements as a reference, with a difference of less than 3%.
 
-The following has **not** been tested with 2.0:
+2.1 started and exited without problems in 17 of 17 launches, 9 of them with the mods in the second row.
+
+The following has **not** been tested with 2.1:
 
 - Versions of the game other than 1.12.1
-- Windows 10 and older, Wine and Proton
+- Windows 10 and older, Wine and Proton. The files only need functions that exist since Windows Vista. Newer ones are used if they are available.
 - Files built with MSVC
 
 ## Making a release

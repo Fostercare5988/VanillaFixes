@@ -16,7 +16,18 @@ IDirect3D9* WINAPI Direct3DCreate9(UINT version) {
 	static IDirect3D9 d3d9 = { &vtbl };
 	vtbl.GetAdapterCount = GetAdapterCount;
 
+	// The game only waits 3 seconds for the result
 	GetEnvironmentVariable(L"VF_TEST_DXVK", g_behavior, ARRAYSIZE(g_behavior));
+	if(!lstrcmp(g_behavior, L"slow")) {
+		Sleep(5000);
+	}
+	if(!lstrcmp(g_behavior, L"slownull")) {
+		Sleep(3500);
+		return NULL;
+	}
+	if(!lstrcmp(g_behavior, L"hang")) {
+		Sleep(INFINITE);
+	}
 	if(!lstrcmp(g_behavior, L"null")) {
 		return NULL;
 	}

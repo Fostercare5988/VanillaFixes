@@ -5,11 +5,11 @@
 #include "os.h"
 #include "selftest.h"
 
-DWORD RunSelfTest(LPCWSTR pLauncherPath, LPCWSTR pGameDirectory) {
+HANDLE StartSelfTest(LPCWSTR pLauncherPath, LPCWSTR pGameDirectory) {
 	// There is nothing to test if the version of Direct3D included with Windows is used
 	WCHAR path[MAX_PATH];
 	if(!PathCombine(path, pGameDirectory, L"d3d9.dll") || !IsFile(path)) {
-		return VF_SELFTEST_SUCCESS;
+		return NULL;
 	}
 
 	WCHAR cmdLine[] = L"VanillaFixes.exe " VF_SELFTEST_ARG;
@@ -19,22 +19,20 @@ DWORD RunSelfTest(LPCWSTR pLauncherPath, LPCWSTR pGameDirectory) {
 
 	// The new process will load d3d9.dll from the current directory
 	if(!CreateProcess(pLauncherPath, cmdLine, NULL, NULL, FALSE, 0, NULL, pGameDirectory, &startupInfo, &processInfo)) {
-		return VF_SELFTEST_SUCCESS;
-	}
-
-	// Ignore the result if the self-test takes too long, because this doesn't mean that DXVK isn't working
-	DWORD result = VF_SELFTEST_SUCCESS;
-	if(WaitForSingleObject(processInfo.hProcess, 10000) == WAIT_OBJECT_0) {
-		GetExitCodeProcess(processInfo.hProcess, &result);
-	}
-	else {
-		TerminateProcess(processInfo.hProcess, VF_SELFTEST_SUCCESS);
+		return NULL;
 	}
 
 	CloseHandle(processInfo.hThread);
-	CloseHandle(processInfo.hProcess);
+	return processInfo.hProcess;
+}
 
-	DebugOutputF(L"Self-test result: 0x%lX", result);
+DWORD WaitForSelfTest(HANDLE hSelfTest, DWORD timeout) {
+	DWORD result = VF_SELFTEST_SUCCESS;
+	if(hSelfTest) {
+		WaitForSingleObject(hSelfTest, timeout);
+		GetExitCodeProcess(hSelfTest, &result);
+		DebugOutputF(L"Self-test result: 0x%lX", result);
+	}
 	return result;
 }
 

@@ -13,6 +13,14 @@
 #include "cmdline.h"
 #include "selftest.h"
 
+// How long a DLL may need to load. Antivirus software can slow this down a lot.
+#define LOAD_TIMEOUT_MS 30000
+
+// How long the game waits for the DXVK self-test, and how long the launcher continues to wait after that (while the game is
+// already running). The self-test normally takes 0.1 s, or a few seconds if the driver has to be read from a slow hard disk.
+#define SELFTEST_TIMEOUT_MS 3000
+#define SELFTEST_BACKGROUND_TIMEOUT_MS 7000
+
 // Check if the timestamp counter runs at the same speed all the time
 static BOOL HasInvariantTSC(void) {
 	unsigned int cpuInfo[4] = {0};
@@ -78,12 +86,22 @@ static BOOL RemoteLoadLibrary(HANDLE hProcess, LPCWSTR pDllPath, LPCWSTR pSoluti
 
 	// The exit code of the thread is the value returned by LoadLibraryW, which is zero if the DLL could not be loaded
 	DWORD hModule = 0;
-	if(WaitForSingleObject(hThread, 30000) == WAIT_OBJECT_0) {
+	BOOL finished = (WaitForSingleObject(hThread, LOAD_TIMEOUT_MS) == WAIT_OBJECT_0);
+	if(finished) {
 		GetExitCodeThread(hThread, &hModule);
 		VirtualFreeEx(hProcess, pRemotePath, 0, MEM_RELEASE);
 	}
 	CloseHandle(hThread);
 
+	if(!finished) {
+		TerminateProcess(hProcess, 1);
+		MessageBoxF(MB_ICONERROR,
+			L"%ls took too long to load.\r\n\r\n"
+			L"Start the game again. If this keeps happening, it can be caused by antivirus software or by the file itself. "
+			L"If it's a mod, remove it from dlls.txt to start the game without it.",
+			PathFindFileName(pDllPath));
+		return FALSE;
+	}
 	if(!hModule) {
 		TerminateProcess(hProcess, 1);
 		MessageBoxF(MB_ICONERROR, L"%ls could not be loaded.\r\n\r\n%ls", PathFindFileName(pDllPath), pSolution);
@@ -92,8 +110,8 @@ static BOOL RemoteLoadLibrary(HANDLE hProcess, LPCWSTR pDllPath, LPCWSTR pSoluti
 	return TRUE;
 }
 
-// Create the game process and load all DLLs before any game code is executed
-static BOOL LaunchGame(LPCWSTR pGamePath, LPWSTR pCmdLine, LPCWSTR pDirectory, LPCWSTR pPatcherPath, const VF_DLL_LIST* pList,
+// Create the game process and load all DLLs. The game doesn't start to run until ResumeThread is called.
+static BOOL CreateGame(LPCWSTR pGamePath, LPWSTR pCmdLine, LPCWSTR pDirectory, LPCWSTR pPatcherPath, const VF_DLL_LIST* pList,
 	PROCESS_INFORMATION* pGame) {
 	STARTUPINFO launcherInfo;
 	STARTUPINFO startupInfo = {0};
@@ -127,18 +145,12 @@ static BOOL LaunchGame(LPCWSTR pGamePath, LPWSTR pCmdLine, LPCWSTR pDirectory, L
 			L"the x86 version of the Visual C++ Redistributable). Remove it from dlls.txt to start the game without it.");
 	}
 
-	if(success) {
-		ResumeThread(pGame->hThread);
-	}
 	return success;
 }
 
 // Tell the user that DXVK doesn't work. The only solution may be to use the version of Direct3D included with Windows.
+// The game must be suspended, so that it can't crash until the user has made a decision.
 static void HandleFailedSelfTest(DWORD result, const PROCESS_INFORMATION* pGame, LPCWSTR pLauncherPath, LPCWSTR pGameDirectory) {
-	// The self-test is faster than the game, which hasn't started to use DXVK yet. Pause the game so it can't crash until the user
-	// has made a decision.
-	SuspendThread(pGame->hThread);
-
 	LPCWSTR pReason = L"DXVK has crashed";
 	switch(result) {
 		case VF_SELFTEST_D3D9_NOT_LOADED: pReason = L"d3d9.dll could not be loaded"; break;
@@ -236,18 +248,35 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pArgs, i
 		return 1;
 	}
 
+	// Run a DXVK self-test to inform the user of errors due to missing Vulkan support or missing drivers
+	// This is done in the background while the DLLs are being loaded
+	HANDLE hSelfTest = StartSelfTest(launcherPath, gameDirectory);
+
 	PROCESS_INFORMATION game;
-	if(!LaunchGame(gamePath, pGameCmdLine, gameDirectory, patcherPath, pList, &game)) {
+	if(!CreateGame(gamePath, pGameCmdLine, gameDirectory, patcherPath, pList, &game)) {
 		return 1;
 	}
 
-	// Run a DXVK self-test to inform the user of errors due to missing Vulkan support or missing drivers
-	// The game is already running and doesn't have to wait for the result
-	DWORD result = RunSelfTest(launcherPath, gameDirectory);
-	if(result != VF_SELFTEST_SUCCESS) {
-		HandleFailedSelfTest(result, &game, launcherPath, gameDirectory);
+	// The game must not use DXVK before the result is known, because it would crash if DXVK isn't working. There is usually
+	// nothing to wait for, because the DLL needs some time to measure the timer frequency anyway.
+	DWORD result = WaitForSelfTest(hSelfTest, SELFTEST_TIMEOUT_MS);
+	if(result == VF_SELFTEST_RUNNING) {
+		ResumeThread(game.hThread);
+		result = WaitForSelfTest(hSelfTest, SELFTEST_BACKGROUND_TIMEOUT_MS);
+		if(result == VF_SELFTEST_RUNNING) {
+			// This doesn't mean that DXVK isn't working
+			TerminateProcess(hSelfTest, VF_SELFTEST_SUCCESS);
+			return 0;
+		}
+		SuspendThread(game.hThread);
 	}
 
+	if(result == VF_SELFTEST_SUCCESS) {
+		ResumeThread(game.hThread);
+	}
+	else {
+		HandleFailedSelfTest(result, &game, launcherPath, gameDirectory);
+	}
 	return 0;
 }
 
