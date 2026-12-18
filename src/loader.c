@@ -5,7 +5,7 @@
 #include "os.h"
 #include "textfile.h"
 
-// Add a line from dlls.txt to the list if it is the path of an existing file
+// Add a line from a list file to the list if it is the path of an existing file
 static void AddPath(PVF_DLL_LIST pList, LPWSTR pLine) {
 	for(LPWSTR pChar = pLine; *pChar; pChar++) {
 		if(*pChar == L'/') {
@@ -13,7 +13,7 @@ static void AddPath(PVF_DLL_LIST pList, LPWSTR pLine) {
 		}
 	}
 
-	// Relative paths start in the directory of dlls.txt (and NOT the current directory)
+	// Relative paths start in the directory of the list files (and NOT the current directory)
 	LPWSTR pPath = pList->paths[pList->count];
 	if(!PathCombine(pPath, pList->directory, pLine) || !IsFile(pPath)) {
 		return;
@@ -29,26 +29,37 @@ static void AddPath(PVF_DLL_LIST pList, LPWSTR pLine) {
 }
 
 PVF_DLL_LIST LoaderReadList(LPCWSTR pDirectory) {
-	WCHAR configPath[MAX_PATH];
-	LPWSTR pText = PathCombine(configPath, pDirectory, L"dlls.txt") ? ReadTextFile(configPath) : NULL;
-	if(!pText) {
-		return NULL;
-	}
+	// Other launchers rewrite dlls.txt, but they don't know dlls_extra.txt. It comes first, so that the mods in it are always
+	// loaded in the same order, no matter what is left of dlls.txt.
+	static const LPCWSTR fileNames[] = { L"dlls_extra.txt", L"dlls.txt" };
+	LPWSTR texts[ARRAYSIZE(fileNames)];
+	BOOL found = FALSE;
+	int lines = 0;
 
-	// Make room for one path per line
-	int lines = 1;
-	for(LPWSTR pChar = pText; *pChar; pChar++) {
-		if(*pChar == L'\n') {
+	for(int i = 0; i < (int)ARRAYSIZE(fileNames); i++) {
+		WCHAR configPath[MAX_PATH];
+		texts[i] = PathCombine(configPath, pDirectory, fileNames[i]) ? ReadTextFile(configPath) : NULL;
+		if(texts[i]) {
+			found = TRUE;
+
+			// Make room for one path per line
 			lines++;
+			for(LPWSTR pChar = texts[i]; *pChar; pChar++) {
+				if(*pChar == L'\n') {
+					lines++;
+				}
+			}
 		}
 	}
 
-	PVF_DLL_LIST pList = LocalAlloc(LPTR, sizeof(VF_DLL_LIST) + lines * sizeof(pList->paths[0]));
+	PVF_DLL_LIST pList = found ? LocalAlloc(LPTR, sizeof(VF_DLL_LIST) + lines * sizeof(pList->paths[0])) : NULL;
 	if(pList) {
 		lstrcpyn(pList->directory, pDirectory, MAX_PATH);
 		PathAddBackslash(pList->directory);
+	}
 
-		for(LPWSTR pLine = pText, pNextLine; pLine; pLine = pNextLine) {
+	for(int i = 0; i < (int)ARRAYSIZE(fileNames); i++) {
+		for(LPWSTR pLine = pList ? texts[i] : NULL, pNextLine; pLine; pLine = pNextLine) {
 			pNextLine = StrChr(pLine, L'\n');
 			if(pNextLine) {
 				*pNextLine++ = L'\0';
@@ -60,9 +71,9 @@ PVF_DLL_LIST LoaderReadList(LPCWSTR pDirectory) {
 				AddPath(pList, pLine);
 			}
 		}
+		LocalFree(texts[i]);
 	}
 
-	LocalFree(pText);
 	return pList;
 }
 

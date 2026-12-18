@@ -214,6 +214,33 @@ static void TestList(void) {
 	pList = LoaderReadList(g_directory);
 	CHECK(pList && pList->count == 0);
 	LocalFree(pList);
+
+	// dlls_extra.txt comes first, and a mod that is in both files is only loaded once
+	WriteTestFile(L"dlls_extra.txt", "second.dll\r\nfirst.dll");
+	WriteTestFile(L"dlls.txt", "first.dll\r\nsecond.dll\r\nthird file.dll\r\n");
+	pList = LoaderReadList(g_directory);
+	CHECK(pList && pList->count == 3);
+	if(pList) {
+		pText = LoaderListText(pList, FALSE);
+		CHECK(StrCmp(pText, L"second.dll\r\nfirst.dll\r\nthird file.dll") == 0);
+		LocalFree(pText);
+		LoaderSaveList(pList);
+		LocalFree(pList);
+	}
+
+	// Nothing changes if another launcher removes these mods from dlls.txt
+	WriteTestFile(L"dlls.txt", "third file.dll\r\n");
+	pList = LoaderReadList(g_directory);
+	CHECK(pList && LoaderIsListSaved(pList));
+	LocalFree(pList);
+
+	// It also works without dlls.txt
+	DeleteFile(TestPath(L"dlls.txt"));
+	pList = LoaderReadList(g_directory);
+	CHECK(pList && pList->count == 2);
+	LocalFree(pList);
+	DeleteFile(TestPath(L"dlls_extra.txt"));
+	CHECK(LoaderReadList(g_directory) == NULL);
 }
 
 static void CheckCmdLine(LPCWSTR pArgs, LPCWSTR pExpectedGame, LPCWSTR pExpectedArgs) {
@@ -423,7 +450,7 @@ static void TestLauncher(LPCWSTR pVanillaFixesDirectory, LPCWSTR pHelperDirector
 	wprintf(L"Reminder about additional DLLs\n");
 	WriteTestFile(L"dlls.txt", "# Comment\r\ntestmod.dll\r\nnotinstalled.dll\r\n");
 	HANDLE hLauncher = StartLauncher(L"-test");
-	ClickDialog(hLauncher, L"listed in dlls.txt:\r\ntestmod.dll\r\n\r\n", IDCANCEL);
+	ClickDialog(hLauncher, L"listed in dlls.txt or dlls_extra.txt:\r\ntestmod.dll\r\n\r\n", IDCANCEL);
 	WaitForLauncher(hLauncher, 1);
 	CHECK(!WasGameStarted());
 
@@ -435,6 +462,13 @@ static void TestLauncher(LPCWSTR pVanillaFixesDirectory, LPCWSTR pHelperDirector
 	// No reminder the second time
 	WaitForLauncher(StartLauncher(L"-test"), 0);
 	WaitForGame(L"-test");
+
+	wprintf(L"Mod that is only in dlls_extra.txt, with no reminder because the list is the same\n");
+	DeleteFile(TestPath(L"dlls.txt"));
+	WriteTestFile(L"dlls_extra.txt", "testmod.dll\r\n");
+	WaitForLauncher(StartLauncher(L"-test"), 0);
+	WaitForGame(L"-test");
+	DeleteFile(TestPath(L"dlls_extra.txt"));
 
 	wprintf(L"DLL that can't be loaded\n");
 	WriteTestFile(L"dlls.txt", "testmod.dll\r\nbrokenmod.dll\r\n");

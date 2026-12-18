@@ -45,7 +45,7 @@ static BOOL ConfirmDLLs(const VF_DLL_LIST* pList) {
 	if(pList->count > 0) {
 		LPWSTR pText = LoaderListText(pList, FALSE);
 		int button = MessageBoxF(MB_OKCANCEL | MB_ICONEXCLAMATION,
-			L"VanillaFixes will load additional DLLs listed in dlls.txt:\r\n"
+			L"VanillaFixes will load additional DLLs listed in dlls.txt or dlls_extra.txt:\r\n"
 			L"%ls\r\n\r\n"
 			L"If you don't agree, press Cancel. "
 			L"This reminder will be shown when the list of files has changed.",
@@ -99,7 +99,7 @@ static BOOL RemoteLoadLibrary(HANDLE hProcess, LPCWSTR pDllPath, LPCWSTR pSoluti
 		MessageBoxF(MB_ICONERROR,
 			L"%ls took too long to load.\r\n\r\n"
 			L"Start the game again. If this keeps happening, it can be caused by antivirus software or by the file itself. "
-			L"If it's a mod, remove it from dlls.txt to start the game without it.",
+			L"If it's a mod, remove it from dlls.txt and dlls_extra.txt to start the game without it.",
 			PathFindFileName(pDllPath));
 		return FALSE;
 	}
@@ -141,11 +141,11 @@ static BOOL CreateGame(LPCWSTR pGamePath, LPWSTR pCmdLine, LPCWSTR pDirectory, L
 	BOOL success = RemoteLoadLibrary(pGame->hProcess, pPatcherPath,
 		L"Make sure you have a compatible game client (1.6.1-1.12.1).");
 
-	// Load mods in the order specified in dlls.txt (init is done in DLL_PROCESS_ATTACH or by exporting a Load function)
+	// Load mods in the order of the list (init is done in DLL_PROCESS_ATTACH or by exporting a Load function)
 	for(int i = 0; success && pList && i < pList->count; i++) {
 		success = RemoteLoadLibrary(pGame->hProcess, pList->paths[i],
 			L"The file may be damaged, made for another version of the game, or need something that is not installed (such as "
-			L"the x86 version of the Visual C++ Redistributable). Remove it from dlls.txt to start the game without it.");
+			L"the x86 version of the Visual C++ Redistributable). Remove it from dlls.txt and dlls_extra.txt to start the game without it.");
 	}
 
 	return success;

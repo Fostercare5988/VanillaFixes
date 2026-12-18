@@ -38,7 +38,7 @@ Only download VanillaFixes from this page.
 
 ## What is new compared with the original?
 
-| | Original (1.5.3) | This version (2.1.2) |
+| | Original (1.5.3) | This version (2.2.0) |
 |---|---|---|
 | **Opening the game** | On our test PC, the window appears after 1.3 seconds | It appears after 0.4 seconds. VanillaFixes takes out unnecessary waiting, and everything the game does itself stays the same |
 | **Game minimized or behind another window** (Windows 11) | Can run less evenly | Keeps running evenly |
@@ -47,6 +47,7 @@ Only download VanillaFixes from this page.
 | **A mod that doesn't work** | "DLL entry point returned an error" | Tells you which mod it is and what to do |
 | **DXVK doesn't work on your PC** | The game crashes | The game waits and asks you. One click starts it without DXVK |
 | **A changed game file**, such as `WoW_tweaked.exe` | Only starts if `WoW.exe` is there too | Starts either way |
+| **Another launcher shortens your list of mods** | The mods are gone | They stay, if they are in [`dlls_extra.txt`](#using-mods) |
 | **Size** | 161 KB | 58 KB |
 
 **What stays the same:** the fix that makes the game smooth. If the original already works well for you, the game itself will feel the same.
@@ -63,6 +64,8 @@ Some mods are a file that ends in `.dll`, such as SuperWoW, nampower or UnitXP. 
 ![VanillaFixes shows the list of mods](docs/messagebox-dlls.png)
 
 To switch a mod off, put a `#` in front of its name in `dlls.txt`.
+
+**Does another launcher keep removing mods from `dlls.txt`?** Some do that when they update the game. Make a copy of `dlls.txt` and name it `dlls_extra.txt`. VanillaFixes starts the mods in both files, and other launchers don't know the second one. The mods in `dlls_extra.txt` start first, and a mod that is in both files starts only once. To switch a mod off, do it in both files.
 
 **Do you use a changed game file, such as `WoW_tweaked.exe`?** Drag it onto `VanillaFixes.exe` to start it. Keep the normal `WoW.exe` in the folder too, because some servers check that it is there. You can also make a shortcut: right-click your VanillaFixes shortcut, choose **Properties**, and add the name after the text in the **Target** box, [like this](docs/shortcut.png).
 
@@ -146,6 +149,7 @@ VanillaFixes starts the game and adds its fix to it while it loads. Some antivir
 | `VanillaFixes.exe` | Start the game with this |
 | `VfPatcher.dll` | The fix itself. It has to be in the same folder as `VanillaFixes.exe` |
 | `dlls.txt` | The list of your mods |
+| `dlls_extra.txt` | Your own list of mods, if you have made one. Other launchers leave it alone |
 | `dlls.txt.cache` | Remembers which mods you said OK to |
 | `VanillaFixes_d3d9.log` and `WoW_d3d9.log` | Notes written by DXVK. You can delete them |
 | `d3d9.dll.disabled` | DXVK, after VanillaFixes has switched it off for you |
@@ -159,7 +163,7 @@ VanillaFixes starts the game and adds its fix to it while it loads. Some antivir
 
 | The message says | What to do |
 |---|---|
-| **VanillaFixes will load additional DLLs listed in dlls.txt** | Nothing is wrong. This is the list of your mods. Click **OK**. |
+| **VanillaFixes will load additional DLLs listed in dlls.txt or dlls_extra.txt** | Nothing is wrong. This is the list of your mods. Click **OK**. |
 | **...not found. Extract VanillaFixes into the same directory as the game** | VanillaFixes is not in the right folder. Copy its files to the folder with `WoW.exe` in it. |
 | **VfPatcher.dll not found** | This file is missing. Copy it to your World of Warcraft folder again. If it disappears, your antivirus has probably removed it. |
 | **VfPatcher.dll could not be loaded** | Your version of the game is not supported. VanillaFixes needs 1.12.1, or an older version down to 1.6.1. |

@@ -158,7 +158,7 @@ typedef DWORD (*PLOAD)(void);
 static void InitAdditionalDLLs(void) {
 	WCHAR directory[MAX_PATH];
 
-	// Search for dlls.txt in the same order as the launcher
+	// Search for the list of mods in the same order as the launcher
 	GetModuleFileName(g_hSelf, directory, MAX_PATH);
 	PathRemoveFileSpec(directory);
 	PVF_DLL_LIST pList = LoaderReadList(directory);
@@ -175,7 +175,7 @@ static void InitAdditionalDLLs(void) {
 			hModule = GetModuleHandle(pFileName);
 		}
 		if(!hModule) {
-			MessageBoxF(MB_ICONERROR, L"%ls is listed in dlls.txt but was not loaded by the launcher.", pFileName);
+			MessageBoxF(MB_ICONERROR, L"%ls is listed in dlls.txt or dlls_extra.txt but was not loaded by the launcher.", pFileName);
 			continue;
 		}
 
