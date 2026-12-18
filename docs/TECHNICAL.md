@@ -31,7 +31,7 @@ Processors made since about 2007 have an invariant timestamp counter, which runs
 1. Reads the command line, `dlls_extra.txt` and `dlls.txt`, and shows a reminder if the list of mods has changed.
 2. If the game directory contains `d3d9.dll`, runs a copy of itself with `-selftest` in the background to see if DXVK works.
 3. Creates the game process in a suspended state.
-4. Loads `VfPatcher.dll` into it, followed by the mods in `dlls.txt`, with `CreateRemoteThread` and `LoadLibraryW`.
+4. Loads `VfPatcher.dll` into it, followed by the mods in `dlls_extra.txt` and `dlls.txt`, with `CreateRemoteThread` and `LoadLibraryW`.
 5. Waits for the result of the self-test and resumes the game. The result is usually available by then. If there is still none after 3 seconds, the game is resumed anyway, and paused again if the self-test fails later.
 
 ### DLL (`VfPatcher.dll`)
@@ -74,7 +74,7 @@ This version is based on commit [`a4c42e6`](https://github.com/hannesmann/vanill
 - **DPI awareness** is set before any mod is loaded. Only the first attempt in a process is successful. UnitXP SP3 calls `SetProcessDPIAware` in `DllMain`, which is less suitable if there are monitors with different scaling, and used to win. Players can choose another mode with **Override high DPI scaling behavior** in the properties of `WoW.exe`, which has priority over both.
 - **`Load` functions** are called when the timer has been configured and the original code of the game has been restored.
 - **`dlls.txt`** can contain quotes, tabs, spaces before a file name and a byte order mark. Duplicates are ignored.
-- **`dlls_extra.txt`** is a second list for the player. Some launchers rewrite `dlls.txt` when they update the game, and remove mods from it. (2.2.0)
+- **`dlls_extra.txt`** is a second list for the player. Some launchers rewrite `dlls.txt` when they update the game, and remove mods from it. They don't know the second file, so the mods in it are still loaded, in the same order. [Details](#dllstxt-and-dlls_extratxt) (2.2.0)
 - A DLL has 30 seconds to load instead of 10, and there is a separate message if this isn't enough.
 
 #### Launcher

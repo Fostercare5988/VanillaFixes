@@ -65,7 +65,7 @@ Some mods are a file that ends in `.dll`, such as SuperWoW, nampower or UnitXP. 
 
 To switch a mod off, put a `#` in front of its name in `dlls.txt`.
 
-**Does another launcher keep removing mods from `dlls.txt`?** Some do that when they update the game. Make a copy of `dlls.txt` and name it `dlls_extra.txt`. VanillaFixes starts the mods in both files, and other launchers don't know the second one. The mods in `dlls_extra.txt` start first, and a mod that is in both files starts only once. To switch a mod off, do it in both files.
+**Does another launcher keep removing mods from `dlls.txt`?** Some do that when they update the game. Make a copy of `dlls.txt` in the same folder and name it `dlls_extra.txt`. From then on, add new mods to `dlls_extra.txt`. VanillaFixes starts the mods in both files, and other launchers don't know the second one. The mods in `dlls_extra.txt` start first, and a mod that is in both files starts only once. To switch a mod off, put the `#` in front of its name in both files.
 
 **Do you use a changed game file, such as `WoW_tweaked.exe`?** Drag it onto `VanillaFixes.exe` to start it. Keep the normal `WoW.exe` in the folder too, because some servers check that it is there. You can also make a shortcut: right-click your VanillaFixes shortcut, choose **Properties**, and add the name after the text in the **Target** box, [like this](docs/shortcut.png).
 
@@ -167,9 +167,9 @@ VanillaFixes starts the game and adds its fix to it while it loads. Some antivir
 | **...not found. Extract VanillaFixes into the same directory as the game** | VanillaFixes is not in the right folder. Copy its files to the folder with `WoW.exe` in it. |
 | **VfPatcher.dll not found** | This file is missing. Copy it to your World of Warcraft folder again. If it disappears, your antivirus has probably removed it. |
 | **VfPatcher.dll could not be loaded** | Your version of the game is not supported. VanillaFixes needs 1.12.1, or an older version down to 1.6.1. |
-| **[name of a mod] could not be loaded** | This mod is damaged or not made for your version of the game. Download it again, or put a `#` in front of its name in `dlls.txt` to play without it. |
-| **[name of a file] took too long to load** | Start the game again. If it keeps happening, your antivirus may be holding the file back: tell it to allow this file. If it's a mod, you can also put a `#` in front of its name in `dlls.txt` to play without it. |
-| **[name of a mod] was not loaded properly** or **...was not loaded by the launcher** | The mod itself has a problem. Look for a newer version of it, or put a `#` in front of its name in `dlls.txt`. |
+| **[name of a mod] could not be loaded** | This mod is damaged or not made for your version of the game. Download it again, or put a `#` in front of its name in `dlls.txt` (and in `dlls_extra.txt`, if you use it) to play without it. |
+| **[name of a file] took too long to load** | Start the game again. If it keeps happening, your antivirus may be holding the file back: tell it to allow this file. If it's a mod, you can also put a `#` in front of its name in `dlls.txt` (and in `dlls_extra.txt`, if you use it) to play without it. |
+| **[name of a mod] was not loaded properly** or **...was not loaded by the launcher** | The mod itself has a problem. Look for a newer version of it, or put a `#` in front of its name in `dlls.txt` (and in `dlls_extra.txt`, if you use it). |
 | **...access to the game was denied** | Your antivirus has probably stopped VanillaFixes. Tell it to allow VanillaFixes. |
 | **...could not be started** | Right-click `WoW.exe`, choose **Properties**, open the **Compatibility** tab, and untick **Run this program in compatibility mode** and **Run this program as an administrator**. |
 | **The clock of your processor could not be measured reliably** | The game works, but without the fix. Restart your PC and start the game again. This can also happen if Windows is running in a virtual machine. |
