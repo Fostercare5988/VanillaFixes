@@ -38,7 +38,7 @@ Only download VanillaFixes from this page.
 
 ## What is new compared with the original?
 
-| | Original (1.5.3) | This version (2.2.0) |
+| | Original (1.5.3) | This version (2.3.0) |
 |---|---|---|
 | **Opening the game** | On our test PC, the window appears after 1.3 seconds | It appears after 0.4 seconds. VanillaFixes takes out unnecessary waiting, and everything the game does itself stays the same |
 | **Game minimized or behind another window** (Windows 11) | Can run less evenly | Keeps running evenly |
@@ -48,6 +48,7 @@ Only download VanillaFixes from this page.
 | **DXVK doesn't work on your PC** | The game crashes | The game waits and asks you. One click starts it without DXVK |
 | **A changed game file**, such as `WoW_tweaked.exe` | Only starts if `WoW.exe` is there too | Starts either way |
 | **Another launcher shortens your list of mods** | The mods are gone | They stay, if they are in [`dlls_extra.txt`](#using-mods) |
+| **Two copies of a mod in your list**, from different folders | Starts both, which can crash the game | Starts only the first one |
 | **Size** | 161 KB | 58 KB |
 
 **What stays the same:** the fix that makes the game smooth. If the original already works well for you, the game itself will feel the same.
@@ -65,7 +66,7 @@ Some mods are a file that ends in `.dll`, such as SuperWoW, nampower or UnitXP. 
 
 To switch a mod off, put a `#` in front of its name in `dlls.txt`.
 
-**Does another launcher keep removing mods from `dlls.txt`?** Some do that when they update the game. Make a copy of `dlls.txt` in the same folder and name it `dlls_extra.txt`. From then on, add new mods to `dlls_extra.txt`. VanillaFixes starts the mods in both files, and other launchers don't know the second one. The mods in `dlls_extra.txt` start first, and a mod that is in both files starts only once. To switch a mod off, put the `#` in front of its name in both files.
+**Does another launcher keep removing mods from `dlls.txt`?** Some do that when they update the game. Make a copy of `dlls.txt` in the same folder and name it `dlls_extra.txt`. From then on, add new mods to `dlls_extra.txt`. VanillaFixes starts the mods in both files, and other launchers don't know the second one. The mods in `dlls_extra.txt` start first, and a mod that is in both files starts only once. If the other launcher has its own copy of a mod in a different folder, VanillaFixes starts the one in `dlls_extra.txt`. To switch a mod off, put the `#` in front of its name in both files.
 
 **Do you use a changed game file, such as `WoW_tweaked.exe`?** Drag it onto `VanillaFixes.exe` to start it. Keep the normal `WoW.exe` in the folder too, because some servers check that it is there. You can also make a shortcut: right-click your VanillaFixes shortcut, choose **Properties**, and add the name after the text in the **Target** box, [like this](docs/shortcut.png).
 
@@ -201,4 +202,4 @@ Do you want DXVK to work? Update the driver of your graphics card first. If you 
 
 VanillaFixes was made by [hannesmann](https://github.com/hannesmann), with help from Nolin7777, Daribon and veechs. This version is by [Fostercare5988](https://github.com/Fostercare5988). It is free and open source ([MIT license](LICENSE)).
 
-**Thanks** to [brues-code](https://github.com/brues-code/vanillafixes) for the idea behind the faster start, and to Duciel, whose questions and ideas made VanillaFixes more reliable and easier to check.
+**Thanks** to [brues-code](https://github.com/brues-code/vanillafixes) for the ideas behind the faster start and the stricter list of mods, and to Duciel, whose questions and ideas made VanillaFixes more reliable and easier to check.

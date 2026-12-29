@@ -234,6 +234,25 @@ static void TestList(void) {
 	CHECK(pList && LoaderIsListSaved(pList));
 	LocalFree(pList);
 
+	// Another launcher can have its own copies of these mods in a different folder. They are not loaded, so nothing changes.
+	WriteTestFile(L"mods\\first.dll", "");
+	WriteTestFile(L"mods\\second.dll", "");
+	WriteTestFile(L"dlls.txt", "mods\\FIRST.dll\r\nmods\\second.dll\r\nTHIRD file.dll\r\n");
+	pList = LoaderReadList(g_directory);
+	CHECK(pList && pList->count == 3 && LoaderIsListSaved(pList));
+	LocalFree(pList);
+
+	// This is a different file, although the soft hyphen in its name can't be seen
+	WriteTestFile(L"third\x00AD file.dll", "");
+	WriteTestFile(L"dlls.txt", "third\xC2\xAD file.dll\r\n");
+	pList = LoaderReadList(g_directory);
+	CHECK(pList && pList->count == 3 && !LoaderIsListSaved(pList));
+	LocalFree(pList);
+	WriteTestFile(L"dlls.txt", "third file.dll\r\nthird\xC2\xAD file.dll\r\n");
+	pList = LoaderReadList(g_directory);
+	CHECK(pList && pList->count == 4);
+	LocalFree(pList);
+
 	// It also works without dlls.txt
 	DeleteFile(TestPath(L"dlls.txt"));
 	pList = LoaderReadList(g_directory);
@@ -466,6 +485,12 @@ static void TestLauncher(LPCWSTR pVanillaFixesDirectory, LPCWSTR pHelperDirector
 	wprintf(L"Mod that is only in dlls_extra.txt, with no reminder because the list is the same\n");
 	DeleteFile(TestPath(L"dlls.txt"));
 	WriteTestFile(L"dlls_extra.txt", "testmod.dll\r\n");
+	WaitForLauncher(StartLauncher(L"-test"), 0);
+	WaitForGame(L"-test");
+
+	wprintf(L"Copy of this mod in another folder, with no reminder because it isn't loaded\n");
+	CHECK(CopyFile(TestPath(L"testmod.dll"), TestPath(L"mods\\testmod.dll"), FALSE));
+	WriteTestFile(L"dlls.txt", "mods\\testmod.dll\r\n");
 	WaitForLauncher(StartLauncher(L"-test"), 0);
 	WaitForGame(L"-test");
 	DeleteFile(TestPath(L"dlls_extra.txt"));

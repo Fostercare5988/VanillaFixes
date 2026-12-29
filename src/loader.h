@@ -12,8 +12,8 @@ typedef struct {
 	WCHAR paths[][MAX_PATH];
 } VF_DLL_LIST, *PVF_DLL_LIST;
 
-// Read both files from a directory, excluding duplicates and any DLLs that don't exist. The list must be freed with LocalFree.
-// Returns NULL if neither of them is in this directory.
+// Read both files from a directory, excluding DLLs that don't exist and DLLs with the same name as a previous one.
+// Returns NULL if neither of them is in this directory. The list must be freed with LocalFree.
 PVF_DLL_LIST LoaderReadList(LPCWSTR pDirectory);
 
 // Convert a list to text with one DLL per line. The text must be freed with LocalFree.

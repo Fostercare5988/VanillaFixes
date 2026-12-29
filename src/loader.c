@@ -5,6 +5,12 @@
 #include "os.h"
 #include "textfile.h"
 
+// Compare file names in the same way as Windows, which only ignores the difference between upper and lower case.
+// StrCmpI also ignores characters that can't be seen, such as a soft hyphen.
+static BOOL IsSameText(LPCWSTR pFirst, LPCWSTR pSecond) {
+	return CompareStringOrdinal(pFirst, -1, pSecond, -1, TRUE) == CSTR_EQUAL;
+}
+
 // Add a line from a list file to the list if it is the path of an existing file
 static void AddPath(PVF_DLL_LIST pList, LPWSTR pLine) {
 	for(LPWSTR pChar = pLine; *pChar; pChar++) {
@@ -19,8 +25,11 @@ static void AddPath(PVF_DLL_LIST pList, LPWSTR pLine) {
 		return;
 	}
 
+	// Another launcher can add its own copy of a mod from a different folder. Both would change the same code of the game, so
+	// only the first one is loaded.
+	LPCWSTR pFileName = PathFindFileName(pPath);
 	for(int i = 0; i < pList->count; i++) {
-		if(StrCmpI(pList->paths[i], pPath) == 0) {
+		if(IsSameText(PathFindFileName(pList->paths[i]), pFileName)) {
 			return;
 		}
 	}
@@ -109,7 +118,7 @@ BOOL LoaderIsListSaved(const VF_DLL_LIST* pList) {
 	LPWSTR pSavedText = PathCombine(cachePath, pList->directory, L"dlls.txt.cache") ? ReadTextFile(cachePath) : NULL;
 	LPWSTR pText = LoaderListText(pList, TRUE);
 
-	BOOL isSaved = pSavedText && pText && StrCmpI(pSavedText, pText) == 0;
+	BOOL isSaved = pSavedText && pText && IsSameText(pSavedText, pText);
 
 	LocalFree(pText);
 	LocalFree(pSavedText);

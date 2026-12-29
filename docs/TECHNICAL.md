@@ -73,8 +73,10 @@ This version is based on commit [`a4c42e6`](https://github.com/hannesmann/vanill
 
 - **DPI awareness** is set before any mod is loaded. Only the first attempt in a process is successful. UnitXP SP3 calls `SetProcessDPIAware` in `DllMain`, which is less suitable if there are monitors with different scaling, and used to win. Players can choose another mode with **Override high DPI scaling behavior** in the properties of `WoW.exe`, which has priority over both.
 - **`Load` functions** are called when the timer has been configured and the original code of the game has been restored.
-- **`dlls.txt`** can contain quotes, tabs, spaces before a file name and a byte order mark. Duplicates are ignored.
+- **`dlls.txt`** can contain quotes, tabs, spaces before a file name and a byte order mark.
 - **`dlls_extra.txt`** is a second list for the player. Some launchers rewrite `dlls.txt` when they update the game, and remove mods from it. They don't know the second file, so the mods in it are still loaded, in the same order. [Details](#dllstxt-and-dlls_extratxt) (2.2.0)
+- **Copies of a mod** are not loaded. 1.5.3 loads every file in the list. If another launcher adds its own copy of a mod, such as `dll\nampower.dll`, both copies change the same code of the game. This version only loads the first file with the same name, no matter which directory it is in. (2.3.0)
+- **The reminder about a changed list** also appears if the only difference can't be seen. 1.5.3 compares the list with `StrCmpI`, which ignores characters such as a soft hyphen, so a different file could be loaded without a reminder. This version uses `CompareStringOrdinal`, which only ignores upper and lower case, like Windows does for file names. Both this and the previous idea come from [brues-code's version](https://github.com/brues-code/vanillafixes). (2.3.0)
 - A DLL has 30 seconds to load instead of 10, and there is a separate message if this isn't enough.
 
 #### Launcher
@@ -96,7 +98,7 @@ This version is based on commit [`a4c42e6`](https://github.com/hannesmann/vanill
 
 #### Size
 
-| | 1.5.3 | 2.2.0 |
+| | 1.5.3 | 2.3.0 |
 |---|---|---|
 | `VanillaFixes.exe` | 88,576 bytes | 47,104 bytes |
 | `VfPatcher.dll` | 72,704 bytes | 10,752 bytes |
@@ -116,7 +118,8 @@ An argument that ends with `.exe` is the game. The default is `WoW.exe`. The exi
 #### `dlls.txt` and `dlls_extra.txt`
 
 - One path per line, in the order in which the files should be loaded. Relative paths start in the directory of these files.
-- Both files are optional and have the same format. `dlls_extra.txt` is read first. A file that is in both lists keeps its place in `dlls_extra.txt`, so the order stays the same if something is removed from `dlls.txt`.
+- Both files are optional and have the same format. `dlls_extra.txt` is read first. A mod that is in both lists keeps its path and its place in `dlls_extra.txt`, so nothing changes if it is removed from `dlls.txt`.
+- Files with the same name are the same mod, even if they are in different directories. Only the first one is loaded.
 - Lines that start with `#` and files that don't exist are ignored.
 - The files are expected next to `VanillaFixes.exe`, or else next to the executable of the game. The encoding is UTF-8.
 - The list that was accepted by the user is saved in `dlls.txt.cache`.
@@ -124,7 +127,7 @@ An argument that ends with `.exe` is the game. The default is `WoW.exe`. The exi
 #### Information for mods
 
 - A mod can export `DWORD Load(void)`. It is called on the main thread of the game, when all mods in the list have been loaded and the timer has been configured. It is not called from `DllMain`, so it can do things that are not allowed there, such as loading other DLLs. Any value other than 0 is shown as an error.
-- The environment variable `VANILLAFIXES_VERSION` contains the version of VanillaFixes, for example `2.2.0`. It is set in the game process before the first mod is loaded, and stays there until the game is closed. Use this to find out if VanillaFixes is active. `VfPatcher.dll` removes itself, so `GetModuleHandle` normally only finds it during `DllMain` and `Load`.
+- The environment variable `VANILLAFIXES_VERSION` contains the version of VanillaFixes, for example `2.3.0`. It is set in the game process before the first mod is loaded, and stays there until the game is closed. Use this to find out if VanillaFixes is active. `VfPatcher.dll` removes itself, so `GetModuleHandle` normally only finds it during `DllMain` and `Load`.
 
 #### Other launchers
 
@@ -211,7 +214,7 @@ The release is for players, so it consists of a single file. `VanillaFixes.zip` 
    - [`src/version.h`](../src/version.h) and [`src/launcher/launcher.manifest`](../src/launcher/launcher.manifest)
    - the first line of [`zip-readme.txt`](zip-readme.txt)
    - the [comparison in the guide](../README.md#what-is-new-compared-with-the-original) and the [table of sizes](#size), where the sizes may have changed too
-2. Push a tag such as `v2.2.0`. GitHub [builds and tests](../.github/workflows/build.yml) `VanillaFixes.zip`.
+2. Push a tag such as `v2.3.0`. GitHub [builds and tests](../.github/workflows/build.yml) `VanillaFixes.zip`.
 3. Download this file from the page of the workflow, test it with the game, and add it to the release.
 
 Don't include a `dlls.txt` or a `dlls_extra.txt`. They would replace the list of mods of everyone who is updating.
