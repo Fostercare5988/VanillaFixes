@@ -48,7 +48,7 @@ Only download VanillaFixes from this page.
 | **DXVK doesn't work on your PC** | The game crashes | The game waits and asks you. One click starts it without DXVK |
 | **A changed game file**, such as `WoW_tweaked.exe` | Only starts if `WoW.exe` is there too | Starts either way |
 | **Another launcher shortens your list of mods** | The mods are gone | They stay, if they are in [`dlls_extra.txt`](#using-mods) |
-| **Two copies of a mod in your list**, from different folders | Starts both, which can crash the game | Starts only the first one |
+| **Two copies of a mod in your list**, from different folders | Starts both, and they get in each other's way | Starts only the first one |
 | **Size** | 161 KB | 58 KB |
 
 **What stays the same:** the fix that makes the game smooth. If the original already works well for you, the game itself will feel the same.
